@@ -14,7 +14,8 @@ lift_filtered_events(
   show_all_small_muts_tags = FALSE,
   show_all_cna_tags = FALSE,
   show_all_svs_tags = FALSE,
-  verbose = FALSE
+  verbose = FALSE,
+  fusion_coord_padding = 250
 )
 }
 \arguments{
@@ -23,6 +24,8 @@ lift_filtered_events(
 \item{output_data_dir}{Base directory for output files}
 
 \item{cores}{Number of cores for parallel processing (default: 1)}
+
+\item{fusion_coord_padding}{bp padding added to each side of each fusion partner range before reduction (default: 250; use 0 for exact coordinates)}
 }
 \value{
 None

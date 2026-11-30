@@ -1,0 +1,10 @@
+{
+  "Sample": "sample",
+  "Genes": "gene",
+  "Type": "vartype",
+  "Variant.Effect": "type",
+  "Amino.Acid.Change": "Variant",
+  "Coding": "variant_c",
+  "Frequency": "VAF",
+  "Coverage": "depth"
+}

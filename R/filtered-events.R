@@ -2598,7 +2598,150 @@ create_oncotable <- function(
   return(updated_cohort)
 }
 
-  
+#' Create filtered events directly from variants
+#'
+#' Convert variant files or tables to the flat event-record JSON array used
+#' by gOS, without oncotable annotation or driver filtering.
+#'
+#' @param direct_input Variants accepted by read_any_variants().
+#' @param sample_column Input column containing sample identifiers. Records
+#'   retain input order; each record's sample field identifies its sample.
+#' @param schema Named character vector or named list mapping input columns
+#'   to JSON field names, for example c(Genes = "gene", Type = "vartype",
+#'   Amino.Acid.Change = "Variant"). Sources refer to columns returned by
+#'   read_any_variants(), including its normalized coordinate/allele names.
+#'   A JSON file path or inline JSON object is also accepted, with input
+#'   column names as keys and output field names as string values.
+#'   Alternatively, use the existing gOS descriptor list convention: each
+#'   descriptor has id, title and dataIndex (input column), and its list name
+#'   is the output field (or dataIndex when unnamed). Unmapped input columns
+#'   are omitted, except fields already named as standard gOS event fields.
+#' @param out_file Optional JSON output path.
+#' @param return_table Return the data.table instead of JSON (default FALSE).
+#' @param pair Optional sample identifier for all records. Mutually exclusive
+#'   with sample_column. Otherwise an existing sample field is retained.
+#' @return A jsonlite JSON string, or a data.table when return_table is TRUE.
+#'   Empty inputs return an empty JSON array. Missing annotations are null.
+#' @details Genome_Location and Variant_g are derived from coordinates and
+#'   alleles when absent. Variant falls back to Variant_g when absent; type
+#'   falls back to vartype. Supplied values are not reclassified or deduplicated.
+#'   Rows lacking genomic coordinates (for example negative controls) are
+#'   omitted with a warning because they are not genomic event records.
+#' @export
+create_filtered_events_direct <- function(
+    direct_input,
+    sample_column = NULL,
+    schema = NULL,
+    out_file = NULL,
+    return_table = FALSE,
+    pair = NULL
+) {
+  scalar_name <- function(x) is.character(x) && length(x) == 1L && !is.na(x) && nzchar(x)
+  if (!is.null(sample_column) && !scalar_name(sample_column)) stop("sample_column must be a single column name")
+  if (!is.null(pair) && !scalar_name(pair)) stop("pair must be a single non-missing sample identifier")
+  if (!is.null(pair) && !is.null(sample_column)) stop("Use pair or sample_column, not both")
+  if (!is.null(out_file) && !scalar_name(out_file)) stop("out_file must be a single file path")
+  if (!is.logical(return_table) || length(return_table) != 1L || is.na(return_table)) {
+    stop("return_table must be TRUE or FALSE")
+  }
+
+  mapping <- character()
+  if (!is.null(schema)) {
+    if (scalar_name(schema) && is.null(names(schema)) &&
+        (file.exists(path.expand(schema)) || grepl("^\\s*[\\[{]", schema) ||
+         grepl("\\.json$", schema, ignore.case = TRUE))) {
+      schema <- jsonlite::fromJSON(schema, simplifyVector = FALSE)
+      if (!is.list(schema) || (length(schema) > 0L && is.null(names(schema)))) {
+        stop("JSON schema must be an object mapping input columns to output field names")
+      }
+      if (!length(schema)) schema <- stats::setNames(character(), character())
+    }
+    descriptors <- is.list(schema) && length(schema) > 0L && all(vapply(schema,
+      function(x) is.list(x) && all(c("id", "title", "dataIndex") %in% names(x)), logical(1)))
+    if (descriptors) {
+      sources <- vapply(schema, function(x) {
+        if (!scalar_name(x$dataIndex)) stop("Schema dataIndex must be a single input column name")
+        x$dataIndex
+      }, character(1))
+      targets <- names(schema)
+      if (is.null(targets)) targets <- rep("", length(schema))
+      unnamed <- is.na(targets) | !nzchar(targets)
+      targets[unnamed] <- sources[unnamed]
+      mapping <- stats::setNames(gsub("[[:space:]]+", "_", targets), sources)
+    } else {
+      if (!(is.character(schema) || is.list(schema)) || is.null(names(schema)) ||
+          !all(vapply(as.list(schema), scalar_name, logical(1)))) {
+        stop("schema must be a named input-to-JSON mapping or a gOS descriptor list")
+      }
+      mapping <- stats::setNames(vapply(as.list(schema), identity, character(1)), names(schema))
+    }
+    if (anyNA(names(mapping)) || any(!nzchar(names(mapping))) ||
+        anyDuplicated(names(mapping)) || anyDuplicated(unname(mapping))) {
+      stop("Schema input and output field names must be non-empty and unique")
+    }
+  }
+
+  variants <- read_any_variants(direct_input)
+  missing_sources <- setdiff(names(mapping), names(variants))
+  if (length(missing_sources)) stop("Schema input columns not found: ", paste(missing_sources, collapse = ", "))
+  if (!is.null(sample_column) && !sample_column %in% names(variants)) {
+    stop("Sample column not found: ", sample_column)
+  }
+  samples <- if (!is.null(sample_column)) as.character(variants[[sample_column]]) else NULL
+  if (!is.null(samples) && (anyNA(samples) || any(!nzchar(samples)))) {
+    stop("Sample identifiers must not be missing or empty")
+  }
+
+  field_types <- list(
+    id = NA_character_, gene = NA_character_, fusion_genes = NA_character_,
+    fusion_gene_coords = NA_character_, fusion_cn = NA_real_, vartype = NA_character_,
+    type = NA_character_, Variant_g = NA_character_, Variant = NA_character_,
+    estimated_altered_copies = NA_real_, segment_cn = NA_real_, ref = NA_real_,
+    alt = NA_real_, VAF = NA_real_, Genome_Location = NA_character_, Tier = NA_integer_,
+    role = NA_character_, gene_summary = NA_character_, variant_summary = NA_character_,
+    effect = NA_character_, effect_description = NA_character_, therapeutics = NA_character_,
+    resistances = NA, diagnoses = NA_character_, prognoses = NA_character_,
+    is_multi_hit_per_gene = NA, tertiary_field = NA_character_,
+    seqnames = NA_character_, start = NA_integer_, end = NA_integer_, sample = NA_character_
+  )
+  fields <- union(names(field_types), unname(mapping))
+  sources <- stats::setNames(fields, fields)
+  sources[unname(mapping)] <- names(mapping)
+  selected <- sources %in% names(variants)
+  events <- variants[, unname(sources[selected]), with = FALSE]
+  data.table::setnames(events, names(sources)[selected])
+  for (field in names(field_types)[!names(field_types) %in% names(events)]) {
+    data.table::set(events, j = field, value = rep(field_types[[field]], nrow(variants)))
+  }
+  if (!is.null(samples)) data.table::set(events, j = "sample", value = samples)
+  if (!is.null(pair)) data.table::set(events, j = "sample", value = rep(pair, nrow(events)))
+
+  absent <- function(x) is.na(x) | (is.character(x) & !nzchar(x))
+  location <- rep(NA_character_, nrow(variants))
+  located <- !is.na(variants$seqnames) & !is.na(variants$start) & !is.na(variants$end)
+  location[located] <- paste0(variants$seqnames[located], ":", variants$start[located], "-", variants$end[located])
+  fill <- which(absent(events$Genome_Location))
+  if (length(fill)) data.table::set(events, i = fill, j = "Genome_Location", value = location[fill])
+  allele_location <- rep(NA_character_, nrow(variants))
+  alleles <- located & !absent(variants$REF) & !absent(variants$ALT)
+  allele_location[alleles] <- paste0(location[alleles], " ", variants$REF[alleles], ">", variants$ALT[alleles])
+  fill <- which(absent(events$Variant_g))
+  if (length(fill)) data.table::set(events, i = fill, j = "Variant_g", value = allele_location[fill])
+  fill <- which(absent(events$Variant))
+  if (length(fill)) data.table::set(events, i = fill, j = "Variant", value = events$Variant_g[fill])
+  fill <- which(absent(events$type))
+  if (length(fill)) data.table::set(events, i = fill, j = "type", value = events$vartype[fill])
+  if (any(!located)) {
+    warning("Omitting ", sum(!located), " rows without genomic coordinates", call. = FALSE)
+    events <- events[located]
+  }
+  data.table::setcolorder(events, fields)
+  json <- jsonlite::toJSON(events, dataframe = "rows", pretty = TRUE, auto_unbox = TRUE, na = "null")
+  if (!is.null(out_file)) writeLines(json, out_file, useBytes = TRUE)
+  if (return_table) return(events)
+  json
+}
+    
 
 #' @name create_filtered_events
 #' @title create_filtered_events
@@ -2608,6 +2751,7 @@ create_oncotable <- function(
 #' @param pair patient id
 #' @param oncotable oncotable task output
 #' @param jabba_gg JaBbA output ggraph or complex
+#' @param direct_input direct input variants
 #' @param out_file path to write json
 #' @param return_table TRUE/FALSE whether to return the data.table
 #' @param fusion_coord_padding bp padding added to each side of each fusion partner range before reduction, for frontend IGV context (default: 250; use 0 for exact coordinates)
