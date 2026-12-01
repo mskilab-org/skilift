@@ -6,6 +6,8 @@ Faciliates easier loading and manipulation of genomic data for use with [PGV](ht
 - To install from source:
 	1. `git clone https://github.com/mskilab-org/skilift.git`
 	2. `devtools::load_all("path/to/clone")`
+	
+To start from installation of R, see this [Pixi recipe that packages a full installation of R](https://github.com/mskilab-org/pixi-gos-pipeline.git)
 
 
 ## Quickstart (CLI)
@@ -17,6 +19,8 @@ and `patient` (MRN), without constructing the R6 `Cohort`.
 Each sample occupies one worker through direct events, heme highlights
 (heme mode only), summary tags, and metadata; `--mc-cores` limits
 concurrent samples, not parallelism within each stage.
+
+
 
 
 
