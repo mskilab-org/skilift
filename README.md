@@ -67,6 +67,9 @@ mapping between the input variants and the key:value pair in the
 filtered_events.json.
 
 
+The below schema specifies what fields from the input variant table should directly populate the
+`filtered.events.json`.
+
 `myeloseqer.filtered-events.schema.json`
 ```json
 {
@@ -83,15 +86,16 @@ filtered_events.json.
 }
 ```
 
-This specifies what fields from the input should directly populate the
-`filtered.events.json` fields.
-
-For example: the above CLI command outputs this filtered.events.json
-for sample `TM26-317-0861` based on the provided arguments. And
-populates the relevant fields.
+For example: the above CLI command outputs the below filtered.events.json
+for sample `TM26-317-0861` based on the provided arguments, and
+populates the relevant fields
 
 `/gpfs/data/molecpathlab-research/external/myeloseqer-oncomine-gos/26-MGMQ178-direct/TM26-317-0861/filtered.events.json`
-```json
+
+**Note the below json example has comments, which are only for
+explanation purposes! Comments in the input json files are not
+supported by gOS!**
+```json5
 [
   {
 	"id": null,
@@ -99,21 +103,32 @@ populates the relevant fields.
 	"fusion_genes": null,
 	"fusion_gene_coords": null,
 	"fusion_cn": null,
+	// `Type` column from input csv
 	"vartype": "SNV",
+    // `Variant.Effect` column from input csv
 	"type": "missense",
-	"Variant_g": "1:43815009", #
+    // `Locus` column from input csv, note we strip the "chr" prefix by preferred convention
+	"Variant_g": "1:43815009",
+    // `Amino.Acid.Change` column from input csv
 	"Variant": "p.Trp515Leu",
 	"estimated_altered_copies": null,
 	"segment_cn": null,
 	"ref": null,
 	"alt": null,
+	// `Frequency` column from input csv
 	"VAF": 24.77,
+	// Derived from `Locus` column from input csv
 	"Genome_Location": "1:43815009-43815009",
+	// Note: this would need to be populated from the tier information from the PMKB database OR OncoKB
 	"Tier": null,
+	// Note: this would need to be populated from the tier information from the PMKB database OR OncoKB
 	"role": null,
 	"gene_summary": null,
+	// Note: this would need to be populated from the tier information from the PMKB database OR OncoKB
 	"variant_summary": null,
+	// Note: this would need to be populated from the tier information from the PMKB database OR OncoKB
 	"effect": null,
+	// Note: this would need to be populated from the tier information from the PMKB database OR OncoKB
 	"effect_description": null,
 	"therapeutics": null,
 	"resistances": null,
@@ -121,19 +136,39 @@ populates the relevant fields.
 	"prognoses": null,
 	"is_multi_hit_per_gene": null,
 	"tertiary_field": null,
+	// Derived from `Locus` column from input csv
 	"seqnames": "1",
+    // Derived from `Locus` column from input csv
 	"start": 43815009,
+	// Derived from `Locus` column from input csv
 	"end": 43815009,
+	// `Sample` column from input csv
 	"sample": "TM26-317-0861",
+	// `Coding` column from input csv
 	"variant_c": "c.1544G>T",
+	// `Transcript` column from input csv
 	"transcript_id": "NM_005373.3",
+	// `Coverage` column from input csv
 	"depth": 1998
   },
   ...
 ]
 ```
 
-datasets.json
+Additionally, this CLI writes a new entry to a `datasets.json` which
+is a manifest that
+specifies to gOS classic where to look for per sample data
+(filtered_events.json, metadata.json) and cohort level data
+(datafiles.json). It additionally specifies expected metadata types in
+key `schema`, and has placeholders for additional columns that can be
+provided to filtered.events.json.
+
+**NOTE: This CLI does NOT perform annotation of OncoKB, nor does it
+annotate gnomad, alphamissense, sift, polyphen, or clinvar. This is a
+MINIMAL working example of direct pass through from a myeloseqer
+variant CSV + worksheet to the expected json features of gOS
+classic.**
+
 
 ```json
 [
@@ -143,7 +178,7 @@ datasets.json
 	"dataPath": "/external/molecpathlab-research/myeloseqer-oncomine-gos/26-MGMQ178-direct/",
 	"datafilesPath": "/external/molecpathlab-research/myeloseqer-oncomine-gos/26-MGMQ178-direct/datafiles.json",
 	"schema": [
-	  {
+{
 		"id": "pair",
 		"title": "Sample",
 		"type": "string"
@@ -159,7 +194,7 @@ datasets.json
 		"type": "string"
 	  },
 	  {
-		"id": "tags",
+"id": "tags",
 		"title": "Tags",
 		"type": "pair"
 	  }
