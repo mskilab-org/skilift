@@ -25,7 +25,7 @@ concurrent samples, not parallelism within each stage.
 
 
 ```sh
-pushd ~/git/skilift0 `# git branch direct_pass_filtered_events`
+pushd ~/git/skilift
 
 Rscript -e '
   pkgload::load_all(".", quiet = TRUE)
