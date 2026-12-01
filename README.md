@@ -4,9 +4,9 @@ Faciliates easier loading and manipulation of genomic data for use with [PGV](ht
 # Installation
 - To install directly from github: `devtools::install_github("mskilab-org/skilift")`
 - To install from source:
-	1. `git clone https://github.com/mskilab-org/skilift.git`
-	2. `devtools::load_all("path/to/clone")`
-	
+    1. `git clone https://github.com/mskilab-org/skilift.git`
+    2. `devtools::load_all("path/to/clone")`
+    
 To start from installation of R, see this [Pixi recipe that packages a full installation of R](https://github.com/mskilab-org/pixi-gos-pipeline.git)
 
 
@@ -30,12 +30,12 @@ pushd ~/git/skilift
 Rscript -e '
   pkgload::load_all(".", quiet = TRUE)
   cohort <- Skilift::read_batch_workbook(
-	"/gpfs/home/hadik01/projects/Clinical_NYU/myeloseqer/26-MGMQ178.xlsm"
+    "/gpfs/home/hadik01/projects/Clinical_NYU/myeloseqer/26-MGMQ178.xlsm"
   )
   data.table::fwrite(
-	cohort,
-	"/gpfs/home/hadik01/projects/Clinical_NYU/myeloseqer/cohort.tsv",
-	sep = "\t"
+    cohort,
+    "/gpfs/home/hadik01/projects/Clinical_NYU/myeloseqer/cohort.tsv",
+    sep = "\t"
   )
 '
 Rscript R/lift_cli.R \
@@ -59,11 +59,11 @@ minimal working example of what is required by Skilift.
 ```bash
 $ column -t -s $'\t' /gpfs/home/hadik01/projects/Clinical_NYU/myeloseqer/cohort.tsv
 
-#Required      #Required    #Optional             #Optional
-sample         patient      primary_site          dna_ir_id
+#Required      #Required   #Optional             #Optional
+sample         patient     primary_site          dna_ir_id
 TM26-317-0838  <mrn1>      Peripheral blood      TM26-317-0838-B26-9441
 TM26-317-0861  <mrn2>      Peripheral blood      TM26-317-0861-B26-9442
-TM26-317-1042  <mrn3>     Peripheral blood      TM26-317-1042-B26-9443
+TM26-317-1042  <mrn3>      Peripheral blood      TM26-317-1042-B26-9443
 ```
 
 Additionally the `myeloseqer.filtered-events.schema.json` contains the
@@ -102,58 +102,58 @@ supported by gOS!**
 ```json5
 [
   {
-	"id": null,
-	"gene": "MPL",
-	"fusion_genes": null,
-	"fusion_gene_coords": null,
-	"fusion_cn": null,
-	// `Type` column from input csv
-	"vartype": "SNV",
+    "id": null,
+    "gene": "MPL",
+    "fusion_genes": null,
+    "fusion_gene_coords": null,
+    "fusion_cn": null,
+    // `Type` column from input csv
+    "vartype": "SNV",
     // `Variant.Effect` column from input csv
-	"type": "missense",
+    "type": "missense",
     // `Locus` column from input csv, note we strip the "chr" prefix by preferred convention
-	"Variant_g": "1:43815009",
+    "Variant_g": "1:43815009",
     // `Amino.Acid.Change` column from input csv
-	"Variant": "p.Trp515Leu",
-	"estimated_altered_copies": null,
-	"segment_cn": null,
-	"ref": null,
-	"alt": null,
-	// `Frequency` column from input csv
-	"VAF": 24.77,
-	// Derived from `Locus` column from input csv
-	"Genome_Location": "1:43815009-43815009",
-	// Note: this would need to be populated from the tier information from the PMKB database OR OncoKB
-	"Tier": null,
-	// Note: this would need to be populated from the tier information from the PMKB database OR OncoKB
-	"role": null,
-	"gene_summary": null,
-	// Note: this would need to be populated from the tier information from the PMKB database OR OncoKB
-	"variant_summary": null,
-	// Note: this would need to be populated from the tier information from the PMKB database OR OncoKB
-	"effect": null,
-	// Note: this would need to be populated from the tier information from the PMKB database OR OncoKB
-	"effect_description": null,
-	"therapeutics": null,
-	"resistances": null,
-	"diagnoses": null,
-	"prognoses": null,
-	"is_multi_hit_per_gene": null,
-	"tertiary_field": null,
-	// Derived from `Locus` column from input csv
-	"seqnames": "1",
+    "Variant": "p.Trp515Leu",
+    "estimated_altered_copies": null,
+    "segment_cn": null,
+    "ref": null,
+    "alt": null,
+    // `Frequency` column from input csv
+    "VAF": 24.77,
     // Derived from `Locus` column from input csv
-	"start": 43815009,
-	// Derived from `Locus` column from input csv
-	"end": 43815009,
-	// `Sample` column from input csv
-	"sample": "TM26-317-0861",
-	// `Coding` column from input csv
-	"variant_c": "c.1544G>T",
-	// `Transcript` column from input csv
-	"transcript_id": "NM_005373.3",
-	// `Coverage` column from input csv
-	"depth": 1998
+    "Genome_Location": "1:43815009-43815009",
+    // Note: this would need to be populated from the tier information from the PMKB database OR OncoKB
+    "Tier": null,
+    // Note: this would need to be populated from the tier information from the PMKB database OR OncoKB
+    "role": null,
+    "gene_summary": null,
+    // Note: this would need to be populated from the tier information from the PMKB database OR OncoKB
+    "variant_summary": null,
+    // Note: this would need to be populated from the tier information from the PMKB database OR OncoKB
+    "effect": null,
+    // Note: this would need to be populated from the tier information from the PMKB database OR OncoKB
+    "effect_description": null,
+    "therapeutics": null,
+    "resistances": null,
+    "diagnoses": null,
+    "prognoses": null,
+    "is_multi_hit_per_gene": null,
+    "tertiary_field": null,
+    // Derived from `Locus` column from input csv
+    "seqnames": "1",
+    // Derived from `Locus` column from input csv
+    "start": 43815009,
+    // Derived from `Locus` column from input csv
+    "end": 43815009,
+    // `Sample` column from input csv
+    "sample": "TM26-317-0861",
+    // `Coding` column from input csv
+    "variant_c": "c.1544G>T",
+    // `Transcript` column from input csv
+    "transcript_id": "NM_005373.3",
+    // `Coverage` column from input csv
+    "depth": 1998
   },
   ...
 ]
@@ -177,104 +177,104 @@ classic.**
 ```json
 [
   {
-	"id": "26-mgmq178-direct",
-	"title": "26-MGMQ178-direct",
-	"dataPath": "/external/molecpathlab-research/myeloseqer-oncomine-gos/26-MGMQ178-direct/",
-	"datafilesPath": "/external/molecpathlab-research/myeloseqer-oncomine-gos/26-MGMQ178-direct/datafiles.json",
-	"schema": [
+    "id": "26-mgmq178-direct",
+    "title": "26-MGMQ178-direct",
+    "dataPath": "/external/molecpathlab-research/myeloseqer-oncomine-gos/26-MGMQ178-direct/",
+    "datafilesPath": "/external/molecpathlab-research/myeloseqer-oncomine-gos/26-MGMQ178-direct/datafiles.json",
+    "schema": [
 {
-		"id": "pair",
-		"title": "Sample",
-		"type": "string"
-	  },
-	  {
-		"id": "patient",
-		"title": "Patient",
-		"type": "string"
-	  },
-	  {
-		"id": "primary_site",
-		"title": "Primary Site",
-		"type": "string"
-	  },
-	  {
+        "id": "pair",
+        "title": "Sample",
+        "type": "string"
+      },
+      {
+        "id": "patient",
+        "title": "Patient",
+        "type": "string"
+      },
+      {
+        "id": "primary_site",
+        "title": "Primary Site",
+        "type": "string"
+      },
+      {
 "id": "tags",
-		"title": "Tags",
-		"type": "pair"
-	  }
-	],
-	"defaultVisibleFilteredEventsColumns": [
-	  "location",
-	  "gene",
-	  "transcriptid",
-	  "variant",
-	  "role",
-	  "type",
-	  "effect",
-	  "tier",
-	  "altCounts",
-	  "refCounts",
-	  "vaf",
-	  "alphamissense",
-	  "sift",
-	  "polyphen2",
-	  "clinvar",
-	  "gnomad_af"
-	],
-	"optionalFilteredEventsColumns": [
-	  {
-		"id": "transcriptid",
-		"title": "Transcript ID",
-		"dataIndex": "transcript_id",
-		"viewType": "string-basic",
-		"width": 100
-	  },
-	  {
-		"id": "alphamissense",
-		"title": "AlphaMissense",
-		"dataIndex": "AlphaMissense",
-		"viewType": "class-icon",
-		"sortable": true
-	  },
-	  {
-		"id": "sift",
-		"title": "SIFT",
-		"dataIndex": "SIFT",
-		"viewType": "class-icon",
-		"sortable": true
-	  },
-	  {
-		"id": "polyphen2",
-		"title": "Polyphen2",
-		"dataIndex": "Polyphen2_HVAR",
-		"viewType": "class-icon",
-		"sortable": true
-	  },
-	  {
-		"id": "clinvar",
-		"title": "Clinvar",
-		"dataIndex": "Clinvar",
-		"viewType": "class-icon",
-		"sortable": true
-	  },
-	  {
-		"id": "gnomad_af",
-		"title": "gnomAD_AF",
-		"dataIndex": "gnomad_211_af",
-		"viewType": "formatted-number",
-		"rendererProps": {
-		  "format": ".2%"
-		},
-		"type": "numeric",
-		"width": 100,
-		"sortable": true
-	  }
-	],
-	"presentationCapabilities": {
-	  "report": {
-		"reportStyle": "myeloseq"
-	  }
-	}
+        "title": "Tags",
+        "type": "pair"
+      }
+    ],
+    "defaultVisibleFilteredEventsColumns": [
+      "location",
+      "gene",
+      "transcriptid",
+      "variant",
+      "role",
+      "type",
+      "effect",
+      "tier",
+      "altCounts",
+      "refCounts",
+      "vaf",
+      "alphamissense",
+      "sift",
+      "polyphen2",
+      "clinvar",
+      "gnomad_af"
+    ],
+    "optionalFilteredEventsColumns": [
+      {
+        "id": "transcriptid",
+        "title": "Transcript ID",
+        "dataIndex": "transcript_id",
+        "viewType": "string-basic",
+        "width": 100
+      },
+      {
+        "id": "alphamissense",
+        "title": "AlphaMissense",
+        "dataIndex": "AlphaMissense",
+        "viewType": "class-icon",
+        "sortable": true
+      },
+      {
+        "id": "sift",
+        "title": "SIFT",
+        "dataIndex": "SIFT",
+        "viewType": "class-icon",
+        "sortable": true
+      },
+      {
+        "id": "polyphen2",
+        "title": "Polyphen2",
+        "dataIndex": "Polyphen2_HVAR",
+        "viewType": "class-icon",
+        "sortable": true
+      },
+      {
+        "id": "clinvar",
+        "title": "Clinvar",
+        "dataIndex": "Clinvar",
+        "viewType": "class-icon",
+        "sortable": true
+      },
+      {
+        "id": "gnomad_af",
+        "title": "gnomAD_AF",
+        "dataIndex": "gnomad_211_af",
+        "viewType": "formatted-number",
+        "rendererProps": {
+          "format": ".2%"
+        },
+        "type": "numeric",
+        "width": 100,
+        "sortable": true
+      }
+    ],
+    "presentationCapabilities": {
+      "report": {
+        "reportStyle": "myeloseq"
+      }
+    }
   }
 ]
 
@@ -362,42 +362,42 @@ The Cohort does a prefix search on the column names of the pairs table to extrac
 
 ```r
 default_col_mapping <- list(
-	pair = c("pair", "patient_id", "pair_id", "sample"),
-	tumor_type = c("tumor_type"),
-	tumor_details = c("tumor_details"),
-	disease = c("disease"),
-	primary_site = c("primary_site"),
-	inferred_sex = c("inferred_sex"),
-	structural_variants = c("structural_variants", "gridss_somatic", "gridss_sv", "svaba_sv", "sv", "svs"),
-	tumor_coverage = c("tumor_coverage", "dryclean_tumor", "tumor_dryclean_cov"),
-	somatic_snvs = c("somatic_snvs", "sage_somatic_vcf", "strelka_somatic_vcf", "strelka2_somatic_vcf", "somatic_snv", "snv_vcf", "somatic_snv_vcf"),
-	germline_snvs = c("germline_snvs", "sage_germline_vcf", "germline_snv", "germline_snv_vcf"),
-	het_pileups = c("het_pileups", "hets", "sites_txt", "hets_sites"),
-	somatic_snv_cn = c("somatic_snv_cn", "multiplicity"),
-	germline_snv_cn = c("germline_snv_cn", "germline_multiplicity"),
-	somatic_variant_annotations = c("somatic_variant_annotations", "annotated_bcf"),
-	germline_variant_annotations = c("germline_variant_annotations", "annotated_vcf_germline"),
-	oncokb_snv = c("oncokb_snv", "oncokb_maf", "maf"),
-	oncokb_cna = c("oncokb_cna", "cna"),
-	oncokb_fusions = c("oncokb_fusions", "oncokb_fusion", "fusion_maf"),
-	jabba_gg = c("jabba_gg", "jabba_simple", "jabba_rds", "jabba_simple_gg"),
-	karyograph = c("karyograph"),
-	balanced_jabba_gg = c("balanced_jabba_gg", "non_integer_balance", "balanced_gg"),
-	events = c("events", "complex"),
-	fusions = c("fusions"),
-	allelic_jabba_gg = c("allelic_jabba_gg", "lp_phased_balance", "allelic_gg"),
-	activities_sbs_signatures = c("activities_sbs_signatures", "sbs_activities"),
-	matrix_sbs_signatures = c("matrix_sbs_signatures", "sbs_matrix"),
-	decomposed_sbs_signatures = c("decomposed_sbs_signatures", "sbs_decomposed"),
-	activities_indel_signatures = c("activities_indel_signatures", "indel_activities"),
-	matrix_indel_signatures = c("matrix_indel_signatures", "indel_matrix"),
-	decomposed_indel_signatures = c("decomposed_indel_signatures", "indel_decomposed"),
-	hrdetect = c("hrdetect", "hrd"),
-	oncotable = c("oncotable"),
-	estimate_library_complexity = c("estimate_library_complexity", "library_complexity_metrics", "est_lib_complex"),
-	alignment_summary_metrics = c("alignment_summary_metrics", "alignment_metrics"),
-	insert_size_metrics = c("insert_size_metrics", "insert_metrics"),
-	wgs_metrics = c("wgs_metrics", "wgs_stats")
+    pair = c("pair", "patient_id", "pair_id", "sample"),
+    tumor_type = c("tumor_type"),
+    tumor_details = c("tumor_details"),
+    disease = c("disease"),
+    primary_site = c("primary_site"),
+    inferred_sex = c("inferred_sex"),
+    structural_variants = c("structural_variants", "gridss_somatic", "gridss_sv", "svaba_sv", "sv", "svs"),
+    tumor_coverage = c("tumor_coverage", "dryclean_tumor", "tumor_dryclean_cov"),
+    somatic_snvs = c("somatic_snvs", "sage_somatic_vcf", "strelka_somatic_vcf", "strelka2_somatic_vcf", "somatic_snv", "snv_vcf", "somatic_snv_vcf"),
+    germline_snvs = c("germline_snvs", "sage_germline_vcf", "germline_snv", "germline_snv_vcf"),
+    het_pileups = c("het_pileups", "hets", "sites_txt", "hets_sites"),
+    somatic_snv_cn = c("somatic_snv_cn", "multiplicity"),
+    germline_snv_cn = c("germline_snv_cn", "germline_multiplicity"),
+    somatic_variant_annotations = c("somatic_variant_annotations", "annotated_bcf"),
+    germline_variant_annotations = c("germline_variant_annotations", "annotated_vcf_germline"),
+    oncokb_snv = c("oncokb_snv", "oncokb_maf", "maf"),
+    oncokb_cna = c("oncokb_cna", "cna"),
+    oncokb_fusions = c("oncokb_fusions", "oncokb_fusion", "fusion_maf"),
+    jabba_gg = c("jabba_gg", "jabba_simple", "jabba_rds", "jabba_simple_gg"),
+    karyograph = c("karyograph"),
+    balanced_jabba_gg = c("balanced_jabba_gg", "non_integer_balance", "balanced_gg"),
+    events = c("events", "complex"),
+    fusions = c("fusions"),
+    allelic_jabba_gg = c("allelic_jabba_gg", "lp_phased_balance", "allelic_gg"),
+    activities_sbs_signatures = c("activities_sbs_signatures", "sbs_activities"),
+    matrix_sbs_signatures = c("matrix_sbs_signatures", "sbs_matrix"),
+    decomposed_sbs_signatures = c("decomposed_sbs_signatures", "sbs_decomposed"),
+    activities_indel_signatures = c("activities_indel_signatures", "indel_activities"),
+    matrix_indel_signatures = c("matrix_indel_signatures", "indel_matrix"),
+    decomposed_indel_signatures = c("decomposed_indel_signatures", "indel_decomposed"),
+    hrdetect = c("hrdetect", "hrd"),
+    oncotable = c("oncotable"),
+    estimate_library_complexity = c("estimate_library_complexity", "library_complexity_metrics", "est_lib_complex"),
+    alignment_summary_metrics = c("alignment_summary_metrics", "alignment_metrics"),
+    insert_size_metrics = c("insert_size_metrics", "insert_metrics"),
+    wgs_metrics = c("wgs_metrics", "wgs_stats")
 )
 ```
 
@@ -407,7 +407,7 @@ In case the column names in the pairs table do not match those in default column
 
 ```r
 custom_col_mapping <- list(
-	pair = "pid"
+    pair = "pid"
 )
 
 cohort <- Cohort$new(pairs_table, reference_name = 'hg19', col_mapping = custom_col_mapping)
