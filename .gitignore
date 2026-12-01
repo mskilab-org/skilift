@@ -23,3 +23,7 @@ R/#metadata.R#
 R/filtered-events.R___ORIGINAL
 R/filtered-events.R~
 R/metadata.R~
+
+.omp/*
+**#**#**
+**#**

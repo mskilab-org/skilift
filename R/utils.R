@@ -1570,3 +1570,201 @@ load_segmentation_any <- function(seg_path) {
     )
   )
 }
+
+
+#' Read variants from common file formats
+#'
+#' Read VCF, MAF, TSV or CSV files into a data.table with GRanges-style
+#' columns: seqnames, start, end, strand, REF and ALT. Additional annotations
+#' are retained. Coordinates are 1-based and inclusive; chromosome names are
+#' remapped to NCBI style with gUtils::remap_seqlevels(). Allele representations
+#' are not changed. VCF records are not filtered or
+#' expanded: multiple ALT alleles are comma-separated in a single row.
+#'
+#' @param variants A local file path, data.frame, data.table or GRanges.
+#'   Gzip/BGZF-compressed text files and RDS files containing these objects
+#'   are also supported. Text formats are detected from their headers.
+#' @param genome Reference genome passed to the VCF reader (default hg19).
+#' @param ... Additional arguments to gGnome's VCF reader, such as geno.
+#' @details Common coordinate and allele column aliases are recognized,
+#'   including MAF's Chromosome, Start_Position, End_Position,
+#'   Reference_Allele and Tumor_Seq_Allele2. Tumor_Seq_Allele1 is used when
+#'   allele2 is absent or matches the reference and allele1 differs.
+#'   If coordinate columns are absent, the first three rows of every column
+#'   are inspected for chromosome:position or chromosome:start-end strings.
+#'   A unique matching column is parsed for all rows; explicit coordinate
+#'   columns take precedence. Non-locus rows (such as negative controls) are
+#'   retained with missing inferred coordinates. Ambiguous columns error.
+#'   Missing REF or ALT columns are filled with NA, not guessed from coding
+#'   or genotype annotations. Without an end column or a parsed locus, the
+#'   reference allele length determines the end (at least one base).
+#'   Missing strand values become `*`. Input tables are not modified by
+#'   reference. Invalid explicit coordinates produce an error.
+#' @return A data.table with the six standard columns first, followed by
+#'   remaining input columns. REF and ALT are character vectors.
+#' @export
+read_any_variants <- function(variants, genome = "hg19", ...) {
+    if (is.character(variants)) {
+        if (length(variants) != 1L || is.na(variants) || !nzchar(variants)) {
+            stop("variants must be a single non-missing file path.")
+        }
+        path <- path.expand(variants)
+        if (!file.exists(path) || dir.exists(path)) {
+            stop("Variant file does not exist: ", path)
+        }
+        if (grepl("\\.rds$", path, ignore.case = TRUE)) {
+            variants <- readRDS(path)
+        } else {
+            if (grepl("\\.(gz|bgz)$", path, ignore.case = TRUE)) {
+                unpacked <- tempfile(fileext = ".vcf")
+                on.exit(unlink(unpacked), add = TRUE)
+                decompress <- function() {
+                    input <- gzfile(path, "rb")
+                    on.exit(close(input), add = TRUE)
+                    output <- file(unpacked, "wb")
+                    on.exit(close(output), add = TRUE)
+                    repeat {
+                        chunk <- readBin(input, "raw", n = 1048576L)
+                        if (!length(chunk)) break
+                        writeBin(chunk, output)
+                    }
+                }
+                decompress()
+                path <- unpacked
+            }
+            find_header <- function() {
+                input <- file(path, "rt")
+                on.exit(close(input))
+                line_number <- 0L
+                repeat {
+                    line <- readLines(input, n = 1L, warn = FALSE)
+                    if (!length(line)) stop("Variant file has no header: ", variants)
+                    line_number <- line_number + 1L
+                    if (grepl("^#CHROM\\t", line)) {
+                        return(list(vcf = TRUE, skip = line_number - 1L))
+                    }
+                    if (nzchar(trimws(line)) && !grepl("^\\s*#", line)) {
+                        return(list(vcf = FALSE, skip = line_number - 1L))
+                    }
+                }
+            }
+            header <- find_header()
+            if (header$vcf) {
+                variants <- gGnome:::read_vcf(path, hg = genome, ...)
+            } else {
+                variants <- data.table::fread(file = path, skip = header$skip,
+                    header = TRUE, check.names = FALSE)
+            }
+        }
+    }
+
+    allele_text <- function(x) {
+        if (inherits(x, "List")) x <- as.list(x)
+        if (is.list(x)) return(vapply(x, function(alleles) paste(as.character(alleles), collapse = ","), character(1)))
+        as.character(x)
+    }
+    if (inherits(variants, "GRanges")) {
+        if (!is.null(variants$REF)) variants$REF <- allele_text(variants$REF)
+        if (!is.null(variants$ALT)) variants$ALT <- allele_text(variants$ALT)
+        variants <- gUtils::gr2dt(variants)
+    } else if (data.table::is.data.table(variants)) {
+        variants <- data.table::copy(variants)
+    } else if (is.data.frame(variants)) {
+        variants <- data.table::as.data.table(variants)
+    } else {
+        stop("variants must be a file path, data.frame, data.table or GRanges.")
+    }
+    if (anyDuplicated(names(variants))) stop("Variant column names must be unique.")
+
+    aliases <- list(
+        seqnames = c("seqnames", "seqname", "chromosome", "chrom", "chr", "contig", "rname", "space"),
+        start = c("start", "start_position", "pos", "position", "pos1", "loc.start", "begin"),
+        end = c("end", "end_position", "stop", "pos2", "loc.end"),
+        strand = c("strand", "str"),
+        REF = c("ref", "reference_allele", "ref_allele", "reference"),
+        ALT = c("alt", "tumor_seq_allele2", "tum_allele2", "tumor_allele2", "alternate_allele", "alt_allele", "alternate",
+                "tumor_seq_allele1", "tum_allele1", "tumor_allele1")
+    )
+    column_names <- sub("^#", "", tolower(names(variants)))
+    allele1_index <- match(c("tumor_seq_allele1", "tum_allele1", "tumor_allele1"), column_names)
+    allele1_index <- allele1_index[!is.na(allele1_index)]
+    for (field in names(aliases)) {
+        index <- match(aliases[[field]], column_names)
+        index <- index[!is.na(index)]
+        if (length(index)) data.table::setnames(variants, index[1L], field)
+    }
+    inferred_missing <- rep(FALSE, nrow(variants))
+    inferred_fields <- character()
+    if (!all(c("seqnames", "start") %in% names(variants))) {
+        locus_pattern <- "^([^[:space:]:]+):([0-9]+)(?:-([0-9]+))?$"
+        probe_rows <- seq_len(min(3L, nrow(variants)))
+        candidates <- which(vapply(variants, function(column) {
+            if (!is.atomic(column) || !is.null(dim(column))) return(FALSE)
+            values <- trimws(as.character(column[probe_rows]))
+            any(grepl(locus_pattern, values, perl = TRUE) & !is.na(values))
+        }, logical(1)))
+        if (length(candidates) > 1L) {
+            stop("Ambiguous locus columns in first three rows: ",
+                paste(names(variants)[candidates], collapse = ", "))
+        }
+        if (length(candidates)) {
+            values <- trimws(as.character(variants[[candidates]]))
+            matches <- !is.na(values) & grepl(locus_pattern, values, perl = TRUE)
+            inferred_missing <- !matches
+            chromosome <- rep(NA_character_, length(values))
+            position <- finish <- rep(NA_real_, length(values))
+            chromosome[matches] <- sub(locus_pattern, "\\1", values[matches], perl = TRUE)
+            position[matches] <- as.numeric(sub(locus_pattern, "\\2", values[matches], perl = TRUE))
+            end_text <- sub(locus_pattern, "\\3", values[matches], perl = TRUE)
+            finish[matches] <- ifelse(nzchar(end_text), as.numeric(end_text), position[matches])
+            for (field in setdiff(c("seqnames", "start", "end"), names(variants))) {
+                value <- switch(field, seqnames = chromosome, start = position, end = finish)
+                inferred_fields <- c(inferred_fields, field)
+                data.table::set(variants, j = field, value = value)
+            }
+        }
+    }
+    required <- c("seqnames", "start")
+    missing_columns <- setdiff(required, names(variants))
+    if (length(missing_columns)) {
+        stop("Missing required variant columns (or aliases): ", paste(missing_columns, collapse = ", "))
+    }
+    for (field in setdiff(c("REF", "ALT"), names(variants))) {
+        data.table::set(variants, j = field, value = rep(NA_character_, nrow(variants)))
+    }
+    data.table::set(variants, j = "seqnames", value = as.character(variants$seqnames))
+    data.table::set(variants, j = "REF", value = allele_text(variants$REF))
+    data.table::set(variants, j = "ALT", value = allele_text(variants$ALT))
+    if (length(allele1_index) && !any(c("alt", "alternate_allele", "alt_allele", "alternate") %in% column_names)) {
+        allele1 <- allele_text(variants[[allele1_index[1L]]])
+        use_allele1 <- which(variants$ALT == variants$REF & allele1 != variants$REF)
+        if (length(use_allele1)) data.table::set(variants, i = use_allele1, j = "ALT", value = allele1[use_allele1])
+    }
+    missing_seqnames <- is.na(variants$seqnames) | !nzchar(variants$seqnames)
+    if (any(missing_seqnames & !("seqnames" %in% inferred_fields & inferred_missing))) {
+        stop("Variant seqnames must not be missing or empty.")
+    }
+    data.table::set(variants, j = "seqnames",
+        value = gUtils::remap_seqlevels(variants$seqnames, style = "NCBI"))
+    coordinate <- function(x, field) {
+        value <- if (is.numeric(x)) x else suppressWarnings(as.numeric(as.character(x)))
+        if (any(is.na(value) & !(field %in% inferred_fields & inferred_missing)) ||
+            any(!is.na(value) & (!is.finite(value) | value < 1 | value > .Machine$integer.max | value != trunc(value)), na.rm = TRUE)) {
+            stop("Variant ", field, " must contain positive, non-missing integer coordinates.")
+        }
+        as.integer(value)
+    }
+    data.table::set(variants, j = "start", value = coordinate(variants$start, "start"))
+    if (!"end" %in% names(variants)) {
+        data.table::set(variants, j = "end",
+            value = as.numeric(variants$start) + pmax(1L, nchar(variants$REF), na.rm = TRUE) - 1L)
+    }
+    data.table::set(variants, j = "end", value = coordinate(variants$end, "end"))
+    if (any(variants$end < variants$start, na.rm = TRUE)) stop("Variant end must be at least start.")
+    strand <- if ("strand" %in% names(variants)) as.character(variants$strand) else rep("*", nrow(variants))
+    strand[is.na(strand) | strand %in% c("", ".")] <- "*"
+    if (any(!strand %in% c("+", "-", "*"))) stop("Variant strand must be +, - or *.")
+    data.table::set(variants, j = "strand", value = strand)
+    data.table::setcolorder(variants, c("seqnames", "start", "end", "strand", "REF", "ALT"))
+    variants
+}

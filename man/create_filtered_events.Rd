@@ -11,7 +11,8 @@ create_filtered_events(
   out_file,
   return_table = FALSE,
   cohort_type = "paired",
-  additional_columns = NULL
+  additional_columns = NULL,
+  fusion_coord_padding = 250
 )
 }
 \arguments{
@@ -24,6 +25,10 @@ create_filtered_events(
 \item{out_file}{path to write json}
 
 \item{return_table}{TRUE/FALSE whether to return the data.table}
+
+\item{fusion_coord_padding}{bp padding added to each side of each fusion partner range before reduction, for frontend IGV context (default: 250; use 0 for exact coordinates)}
+
+\item{direct_input}{direct input variants}
 }
 \value{
 data.table or NULL

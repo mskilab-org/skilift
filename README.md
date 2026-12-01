@@ -4,8 +4,343 @@ Faciliates easier loading and manipulation of genomic data for use with [PGV](ht
 # Installation
 - To install directly from github: `devtools::install_github("mskilab-org/skilift")`
 - To install from source:
-    1. `git clone https://github.com/mskilab-org/skilift.git`
-    2. `devtools::load_all("path/to/clone")`
+	1. `git clone https://github.com/mskilab-org/skilift.git`
+	2. `devtools::load_all("path/to/clone")`
+	
+To start from installation of R, see this [Pixi recipe that packages a full installation of R](https://github.com/mskilab-org/pixi-gos-pipeline.git)
+
+
+## Quickstart (CLI)
+
+A CLI tool is provided to enable quick ingestion of minimal data into
+gOS. The direct lifter uses a TSV/CSV cohort with `sample` (TM number)
+and `patient` (MRN), without constructing the R6 `Cohort`.
+
+Each sample occupies one worker through direct events, heme highlights
+(heme mode only), summary tags, and metadata; `--mc-cores` limits
+concurrent samples, not parallelism within each stage.
+
+
+
+
+
+```sh
+pushd ~/git/skilift0 `# git branch direct_pass_filtered_events`
+
+Rscript -e '
+  pkgload::load_all(".", quiet = TRUE)
+  cohort <- Skilift::read_batch_workbook(
+	"/gpfs/home/hadik01/projects/Clinical_NYU/myeloseqer/26-MGMQ178.xlsm"
+  )
+  data.table::fwrite(
+	cohort,
+	"/gpfs/home/hadik01/projects/Clinical_NYU/myeloseqer/cohort.tsv",
+	sep = "\t"
+  )
+'
+Rscript R/lift_cli.R \
+  --source-dir . \
+  --cohort /gpfs/home/hadik01/projects/Clinical_NYU/myeloseqer/cohort.tsv \
+  --direct-input /gpfs/home/hadik01/projects/Clinical_NYU/myeloseqer/26-MGMQ178.csv \
+  --output-data-prefix /gpfs/data/molecpathlab-research/external/myeloseqer-oncomine-gos \
+  --cohort-name 26-MGMQ178-direct \
+  --cohort-type heme \
+  --mc-cores 4 \
+  --sample-column Sample \
+  --sample-pattern '^TM[0-9]+-[0-9]+-[0-9]+' \
+  --schema myeloseqer.filtered-events.schema.json \
+  --datasets-json /gpfs/data/molecpathlab-research/external/case-report/prerelease/datasets.json
+```
+
+The CLI intakes a tabular cohort file that requires at minimum "sample", and
+"patient" and column. We have provided a helper function that gives a
+minimal working example of what is required by Skilift.
+
+```bash
+$ column -t -s $'\t' /gpfs/home/hadik01/projects/Clinical_NYU/myeloseqer/cohort.tsv
+
+#Required      #Required    #Optional             #Optional
+sample         patient      primary_site          dna_ir_id
+TM26-317-0838  <mrn1>      Peripheral blood      TM26-317-0838-B26-9441
+TM26-317-0861  <mrn2>      Peripheral blood      TM26-317-0861-B26-9442
+TM26-317-1042  <mrn3>     Peripheral blood      TM26-317-1042-B26-9443
+```
+
+Additionally the `myeloseqer.filtered-events.schema.json` contains the
+mapping between the input variants and the key:value pair in the
+filtered_events.json.
+
+
+The below schema specifies what fields from the input variant table should directly populate the
+`filtered.events.json`.
+
+`myeloseqer.filtered-events.schema.json`
+```json
+{
+  "Sample": "sample",
+  "Genes": "gene",
+  "Type": "vartype",
+  "Variant.Effect": "type",
+  "Amino.Acid.Change": "Variant",
+  "Coding": "variant_c",
+  "Transcript": "transcript_id",
+  "Locus": "Variant_g",
+  "Frequency": "VAF",
+  "Coverage": "depth"
+}
+```
+
+For example: the above CLI command outputs the below filtered.events.json
+for sample `TM26-317-0861` based on the provided arguments, and
+populates the relevant fields
+
+`/gpfs/data/molecpathlab-research/external/myeloseqer-oncomine-gos/26-MGMQ178-direct/TM26-317-0861/filtered.events.json`
+
+**Note the below json example has comments, which are only for
+explanation purposes! Comments in the input json files are not
+supported by gOS!**
+```json5
+[
+  {
+	"id": null,
+	"gene": "MPL",
+	"fusion_genes": null,
+	"fusion_gene_coords": null,
+	"fusion_cn": null,
+	// `Type` column from input csv
+	"vartype": "SNV",
+    // `Variant.Effect` column from input csv
+	"type": "missense",
+    // `Locus` column from input csv, note we strip the "chr" prefix by preferred convention
+	"Variant_g": "1:43815009",
+    // `Amino.Acid.Change` column from input csv
+	"Variant": "p.Trp515Leu",
+	"estimated_altered_copies": null,
+	"segment_cn": null,
+	"ref": null,
+	"alt": null,
+	// `Frequency` column from input csv
+	"VAF": 24.77,
+	// Derived from `Locus` column from input csv
+	"Genome_Location": "1:43815009-43815009",
+	// Note: this would need to be populated from the tier information from the PMKB database OR OncoKB
+	"Tier": null,
+	// Note: this would need to be populated from the tier information from the PMKB database OR OncoKB
+	"role": null,
+	"gene_summary": null,
+	// Note: this would need to be populated from the tier information from the PMKB database OR OncoKB
+	"variant_summary": null,
+	// Note: this would need to be populated from the tier information from the PMKB database OR OncoKB
+	"effect": null,
+	// Note: this would need to be populated from the tier information from the PMKB database OR OncoKB
+	"effect_description": null,
+	"therapeutics": null,
+	"resistances": null,
+	"diagnoses": null,
+	"prognoses": null,
+	"is_multi_hit_per_gene": null,
+	"tertiary_field": null,
+	// Derived from `Locus` column from input csv
+	"seqnames": "1",
+    // Derived from `Locus` column from input csv
+	"start": 43815009,
+	// Derived from `Locus` column from input csv
+	"end": 43815009,
+	// `Sample` column from input csv
+	"sample": "TM26-317-0861",
+	// `Coding` column from input csv
+	"variant_c": "c.1544G>T",
+	// `Transcript` column from input csv
+	"transcript_id": "NM_005373.3",
+	// `Coverage` column from input csv
+	"depth": 1998
+  },
+  ...
+]
+```
+
+Additionally, this CLI writes a new entry to a `datasets.json` which
+is a manifest that
+specifies to gOS classic where to look for per sample data
+(filtered_events.json, metadata.json) and cohort level data
+(datafiles.json). It additionally specifies expected metadata types in
+key `schema`, and has placeholders for additional columns that can be
+provided to filtered.events.json.
+
+**NOTE: This CLI does NOT perform annotation of OncoKB, nor does it
+annotate gnomad, alphamissense, sift, polyphen, or clinvar. This is a
+MINIMAL working example of direct pass through from a myeloseqer
+variant CSV + worksheet to the expected json features of gOS
+classic.**
+
+
+```json
+[
+  {
+	"id": "26-mgmq178-direct",
+	"title": "26-MGMQ178-direct",
+	"dataPath": "/external/molecpathlab-research/myeloseqer-oncomine-gos/26-MGMQ178-direct/",
+	"datafilesPath": "/external/molecpathlab-research/myeloseqer-oncomine-gos/26-MGMQ178-direct/datafiles.json",
+	"schema": [
+{
+		"id": "pair",
+		"title": "Sample",
+		"type": "string"
+	  },
+	  {
+		"id": "patient",
+		"title": "Patient",
+		"type": "string"
+	  },
+	  {
+		"id": "primary_site",
+		"title": "Primary Site",
+		"type": "string"
+	  },
+	  {
+"id": "tags",
+		"title": "Tags",
+		"type": "pair"
+	  }
+	],
+	"defaultVisibleFilteredEventsColumns": [
+	  "location",
+	  "gene",
+	  "transcriptid",
+	  "variant",
+	  "role",
+	  "type",
+	  "effect",
+	  "tier",
+	  "altCounts",
+	  "refCounts",
+	  "vaf",
+	  "alphamissense",
+	  "sift",
+	  "polyphen2",
+	  "clinvar",
+	  "gnomad_af"
+	],
+	"optionalFilteredEventsColumns": [
+	  {
+		"id": "transcriptid",
+		"title": "Transcript ID",
+		"dataIndex": "transcript_id",
+		"viewType": "string-basic",
+		"width": 100
+	  },
+	  {
+		"id": "alphamissense",
+		"title": "AlphaMissense",
+		"dataIndex": "AlphaMissense",
+		"viewType": "class-icon",
+		"sortable": true
+	  },
+	  {
+		"id": "sift",
+		"title": "SIFT",
+		"dataIndex": "SIFT",
+		"viewType": "class-icon",
+		"sortable": true
+	  },
+	  {
+		"id": "polyphen2",
+		"title": "Polyphen2",
+		"dataIndex": "Polyphen2_HVAR",
+		"viewType": "class-icon",
+		"sortable": true
+	  },
+	  {
+		"id": "clinvar",
+		"title": "Clinvar",
+		"dataIndex": "Clinvar",
+		"viewType": "class-icon",
+		"sortable": true
+	  },
+	  {
+		"id": "gnomad_af",
+		"title": "gnomAD_AF",
+		"dataIndex": "gnomad_211_af",
+		"viewType": "formatted-number",
+		"rendererProps": {
+		  "format": ".2%"
+		},
+		"type": "numeric",
+		"width": 100,
+		"sortable": true
+	  }
+	],
+	"presentationCapabilities": {
+	  "report": {
+		"reportStyle": "myeloseq"
+	  }
+	}
+  }
+]
+
+```
+
+Use `--source-dir .` to load this checkout with `pkgload` (included with devtools).
+Without it, the script uses the installed Skilift package, which must provide
+`read_any_variants()` and the two creator functions. Use `--help` for options.
+In R, use `lift_cli(cohort, direct_input,
+output_data_dir, mc.cores = 4, sample_column = "TM", patient_column = "MRN")`.
+
+Identity columns default to schema fields mapped to `sample`/`patient`, or literal
+columns with those names. When both exist, both must match the cohort row.
+Patient-only inputs select that MRN's variants for each associated sample;
+unmapped inputs are allowed only for a single-sample cohort. Leading zeros are
+preserved in tabular file identifiers. Samples must be unique; patients may repeat.
+Unmatched rows are ignored, and samples without variants receive `[]`.
+For specimen IDs containing a TM number plus a suffix, explicitly extract the
+TM with `--sample-pattern '^TM[0-9]+-[0-9]+-[0-9]+'` and `--sample-column Sample`.
+Non-matching controls are ignored. The cohort must still contain bare TM numbers.
+
+Each `output/MyCohort/<TM>/` contains `filtered.events.json` and `metadata.json`.
+`output/MyCohort/datafiles.json` contains this run's metadata in cohort order, with TM as
+`pair`/`sample` and MRN as `patient`. No oncotable or other plot lifters run.
+Heme mode also writes `highlights.json`. Generated summaries are included in both
+metadata files. Existing relevance/tier rules apply; use `--show-all-tags`,
+`--show-all-small-muts-tags`, `--show-all-cna-tags`, or `--show-all-svs-tags`
+to include events without qualifying tiers in summary tags, not highlights.
+Use `--cohort-type heme` to enable heme highlights and summary rules.
+Accepted types: `heme`, `tumor_only`, `paired`. This flag overrides the common
+type in `--metadata-args`; non-missing per-sample `cohort_type` columns still win.
+`--metadata-args` accepts a JSON object of common `create_metadata()` arguments;
+non-missing cohort columns named like those arguments override the common values.
+The default is `tumor_only` mode without assuming a genome length. Worker errors
+give a nonzero CLI exit; already-written sample files remain.
+
+Optional `--datasets-json /path/to/datasets.json,/another/path/datasets.json`
+registers the cohort in every supplied catalog after a successful lift. Whitespace
+around paths is trimmed; empty entries are rejected and duplicate resolved paths
+are updated once. Every path must name an existing file (an empty JSON array is
+valid). The cohort ID is its lowercase name; matching entries retain their display
+settings and get updated data paths. Other entries are retained. Only supplied
+catalogs change. Updates are sequential, not a cross-catalog transaction: a later
+failure does not roll back earlier writes. Paths containing commas are unsupported.
+New entries use the installed `extdata/dataset-entry-template.json`, including the
+sample/patient schema, filtered-event columns, and `myeloseq` report style. Only
+`id`, `title`, `dataPath`, and `datafilesPath` are filled by the writer; existing
+entries retain their presentation settings. Read the template from R with:
+
+```r
+template <- jsonlite::fromJSON(system.file(
+  "extdata", "dataset-entry-template.json", package = "Skilift", mustWork = TRUE
+), simplifyVector = FALSE)
+```
+
+Publication updates the existing file through a read/write handle, preserving its
+inode, owner, mode, ACLs, and symlink target. Only the file needs write permission;
+the parent directory may be read-only. A per-user advisory lock in
+`~/.cache/Skilift/catalog-locks/` serializes this CLI's writers. Do not run other
+publishers or different publishing accounts concurrently. Readers that ignore
+the lock can observe a partial write; serialization precedes writing and the
+complete bytes are verified after flushing and truncation.
+GPFS external paths map to `/external/<group>/...`; other outputs use
+catalog-relative paths, requiring the catalog and data to be served together.
+The old `--output-data-dir` CLI flag is removed; the R API remains unchanged.
+
 
 # Usage with Case Reports
 The basic workflow is as follows:
@@ -27,42 +362,42 @@ The Cohort does a prefix search on the column names of the pairs table to extrac
 
 ```r
 default_col_mapping <- list(
-    pair = c("pair", "patient_id", "pair_id", "sample"),
-    tumor_type = c("tumor_type"),
-    tumor_details = c("tumor_details"),
-    disease = c("disease"),
-    primary_site = c("primary_site"),
-    inferred_sex = c("inferred_sex"),
-    structural_variants = c("structural_variants", "gridss_somatic", "gridss_sv", "svaba_sv", "sv", "svs"),
-    tumor_coverage = c("tumor_coverage", "dryclean_tumor", "tumor_dryclean_cov"),
-    somatic_snvs = c("somatic_snvs", "sage_somatic_vcf", "strelka_somatic_vcf", "strelka2_somatic_vcf", "somatic_snv", "snv_vcf", "somatic_snv_vcf"),
-    germline_snvs = c("germline_snvs", "sage_germline_vcf", "germline_snv", "germline_snv_vcf"),
-    het_pileups = c("het_pileups", "hets", "sites_txt", "hets_sites"),
-    somatic_snv_cn = c("somatic_snv_cn", "multiplicity"),
-    germline_snv_cn = c("germline_snv_cn", "germline_multiplicity"),
-    somatic_variant_annotations = c("somatic_variant_annotations", "annotated_bcf"),
-    germline_variant_annotations = c("germline_variant_annotations", "annotated_vcf_germline"),
-    oncokb_snv = c("oncokb_snv", "oncokb_maf", "maf"),
-    oncokb_cna = c("oncokb_cna", "cna"),
-    oncokb_fusions = c("oncokb_fusions", "oncokb_fusion", "fusion_maf"),
-    jabba_gg = c("jabba_gg", "jabba_simple", "jabba_rds", "jabba_simple_gg"),
-    karyograph = c("karyograph"),
-    balanced_jabba_gg = c("balanced_jabba_gg", "non_integer_balance", "balanced_gg"),
-    events = c("events", "complex"),
-    fusions = c("fusions"),
-    allelic_jabba_gg = c("allelic_jabba_gg", "lp_phased_balance", "allelic_gg"),
-    activities_sbs_signatures = c("activities_sbs_signatures", "sbs_activities"),
-    matrix_sbs_signatures = c("matrix_sbs_signatures", "sbs_matrix"),
-    decomposed_sbs_signatures = c("decomposed_sbs_signatures", "sbs_decomposed"),
-    activities_indel_signatures = c("activities_indel_signatures", "indel_activities"),
-    matrix_indel_signatures = c("matrix_indel_signatures", "indel_matrix"),
-    decomposed_indel_signatures = c("decomposed_indel_signatures", "indel_decomposed"),
-    hrdetect = c("hrdetect", "hrd"),
-    oncotable = c("oncotable"),
-    estimate_library_complexity = c("estimate_library_complexity", "library_complexity_metrics", "est_lib_complex"),
-    alignment_summary_metrics = c("alignment_summary_metrics", "alignment_metrics"),
-    insert_size_metrics = c("insert_size_metrics", "insert_metrics"),
-    wgs_metrics = c("wgs_metrics", "wgs_stats")
+	pair = c("pair", "patient_id", "pair_id", "sample"),
+	tumor_type = c("tumor_type"),
+	tumor_details = c("tumor_details"),
+	disease = c("disease"),
+	primary_site = c("primary_site"),
+	inferred_sex = c("inferred_sex"),
+	structural_variants = c("structural_variants", "gridss_somatic", "gridss_sv", "svaba_sv", "sv", "svs"),
+	tumor_coverage = c("tumor_coverage", "dryclean_tumor", "tumor_dryclean_cov"),
+	somatic_snvs = c("somatic_snvs", "sage_somatic_vcf", "strelka_somatic_vcf", "strelka2_somatic_vcf", "somatic_snv", "snv_vcf", "somatic_snv_vcf"),
+	germline_snvs = c("germline_snvs", "sage_germline_vcf", "germline_snv", "germline_snv_vcf"),
+	het_pileups = c("het_pileups", "hets", "sites_txt", "hets_sites"),
+	somatic_snv_cn = c("somatic_snv_cn", "multiplicity"),
+	germline_snv_cn = c("germline_snv_cn", "germline_multiplicity"),
+	somatic_variant_annotations = c("somatic_variant_annotations", "annotated_bcf"),
+	germline_variant_annotations = c("germline_variant_annotations", "annotated_vcf_germline"),
+	oncokb_snv = c("oncokb_snv", "oncokb_maf", "maf"),
+	oncokb_cna = c("oncokb_cna", "cna"),
+	oncokb_fusions = c("oncokb_fusions", "oncokb_fusion", "fusion_maf"),
+	jabba_gg = c("jabba_gg", "jabba_simple", "jabba_rds", "jabba_simple_gg"),
+	karyograph = c("karyograph"),
+	balanced_jabba_gg = c("balanced_jabba_gg", "non_integer_balance", "balanced_gg"),
+	events = c("events", "complex"),
+	fusions = c("fusions"),
+	allelic_jabba_gg = c("allelic_jabba_gg", "lp_phased_balance", "allelic_gg"),
+	activities_sbs_signatures = c("activities_sbs_signatures", "sbs_activities"),
+	matrix_sbs_signatures = c("matrix_sbs_signatures", "sbs_matrix"),
+	decomposed_sbs_signatures = c("decomposed_sbs_signatures", "sbs_decomposed"),
+	activities_indel_signatures = c("activities_indel_signatures", "indel_activities"),
+	matrix_indel_signatures = c("matrix_indel_signatures", "indel_matrix"),
+	decomposed_indel_signatures = c("decomposed_indel_signatures", "indel_decomposed"),
+	hrdetect = c("hrdetect", "hrd"),
+	oncotable = c("oncotable"),
+	estimate_library_complexity = c("estimate_library_complexity", "library_complexity_metrics", "est_lib_complex"),
+	alignment_summary_metrics = c("alignment_summary_metrics", "alignment_metrics"),
+	insert_size_metrics = c("insert_size_metrics", "insert_metrics"),
+	wgs_metrics = c("wgs_metrics", "wgs_stats")
 )
 ```
 
@@ -72,7 +407,7 @@ In case the column names in the pairs table do not match those in default column
 
 ```r
 custom_col_mapping <- list(
-    pair = "pid"
+	pair = "pid"
 )
 
 cohort <- Cohort$new(pairs_table, reference_name = 'hg19', col_mapping = custom_col_mapping)
@@ -94,7 +429,7 @@ cohort$validate_inputs()
 
 ## Lifters
 
-THe lifter methods are used to generate the plot files for Case Reports. Each lifter takes a cohort object as input and generates the plot files (in parallel) for all samples in the cohort to a specified `output_data_dir`. Some lifters take additional parameters. 
+THe lifter methods are used to generate the plot files for Case Reports. Each lifter takes a cohort object as input and generates the plot files (in parallel) for all samples in the cohort to a specified `output_data_dir`. Some lifters take additional parameters.
 
 The lifter methods are:
 
@@ -103,7 +438,7 @@ The lifter methods are:
 - `lift_hetsnps`: Create hetSNP plots as Apace Arrow files from GRanges.
 - `lift_filtered_events`: Create filtered events as JSON files from oncotable.
 - `lift_multiplicity`: Create multiplicity plots as JSON files from SNVplicity (https://github.com/mskilab-org/SNVplicity). Set `is_germline = TRUE` to generate germline multiplicity plots.
-- `lift_segment_width_distribution`: Create segment width distribution plots as JSON files. 
+- `lift_segment_width_distribution`: Create segment width distribution plots as JSON files.
 - `lift_signatures`: Create SBS and Indel signatures as JSON files from SigProfilerAssignment (https://github.com/AlexandrovLab/SigProfilerAssignment?tab=readme-ov-file)
 - `lift_variant_qc`: Create variant QC plots as JSON files from Strelka2 or Sage VCF files.
 - `lift_metadata`: Create metadata JSON files from assorted data (included qc metrics, etc).
@@ -170,213 +505,3 @@ consequence classification rules are unchanged. Blank, missing, or unknown
 protein annotations do not establish a frameshift type by themselves.
 The new forms are a fallback after the existing rules: compound consequences
 already classified as splice, missense, in-frame, or UTR retain that type.
-
-# Usage with PGV
-The Skilift class manages a database of patient metadata and genomic plot data. It provides an interface to load, update, query, and manipulate the datafiles.json of PGV programmatically. This object is only necessary if you want to push data to PGV.
-
-The key methods allow converting to/from JSON for data storage, validating the data, adding/removing plots, and generating plot JSON for visualization. The metadata and plots are stored as data tables for easy manipulation.
-
-The conversion methods can also be used in isolation without having to instantiate a Skilift object. See tests (plot generation methods section) for runnable code. This is particularly useful for generating JSON files for use with Case Reports.
-
-## Methods
-The following methods are for the Skilift class:
-- `initialize(datafiles_json_path, datadir, settings)`: Initialize a new Skilift object
-
-- `update_datafiles_json()`: Update JSON data files on disk 
-
-- `to_datatable(filter)`: Convert to a single data table, apply optional filter
-
-- `add_plots(new_plots_dt)`: Add new plots to PGV
-
-- `remove_plots(plots_to_remove_dt)`: Remove plots
-
-- `list_higlass_tilesets(endpoint, username, password)`: List bigwig tilesets on higlass
-
-- `validate()`: Validate metadata and plots
-
-Methods for converting to JSON:
-plot_metadata is a data table containing plot metadata and should have the following columns:
-    - `patient.id`: Patient identifier (e.g '0124')
-    - `source`: output datafile json filename (e.g complex.json)
-    - `x`: filepath to the RDS object with the raw data (e.g ~/gg.rds)
-    - `overwrite`: Whether to overwrite existing plot files
-    - `ref`: Reference genome (e.g 'hg38')
-
-datadir is the parent directory of the sample directory where the raw data file is stored 
-e.g if the data file is stored in `data/0124/gg.rds` then the datadir is `data/`
-
-settings is the path to the settings file (by default it will use the one included with the package). It's required for parsing seqlengths
-
-## Fields
-
-- `metadata`: Data table containing patient metadata 
-
-- `plots`: Data table containing plot metadata
-
-- `datadir`: Path to data directory
-
-- `settings`: Path to settings file
-
-- `higlass_metadata`: List containing endpoint, username, and password to Higlass server
-
-### Constructor
-```r
-pgvdb <- Skilift$new(datafiles_json_path, datadir, settings)
-```
-
-Create a new Skilift object by passing the path to the datafiles.json, data directory, and settings file.
-
-### update_datafiles_json
-```r
-pgvdb$update_datafiles_json()  
-```
-
-Update the datafiles JSON on disk with the current metadata and plots.
-
-### to_datatable
-```r
-dt <- pgvdb$to_datatable(filter = c("patient.id", "HCC"))
-```
-
-Convert metadata and plots to a single data table, applying an optional filter.
-
-### add_plots
-
-```r
-pgvdb$add_plots(plots_to_add, cores=2)  
-```
-
-Add new plots by passing a `data.table` containing required columns:
-
-- `patient.id`: Patient identifier
-- `x`: can be
-    - list(list(server="", uuid="")): a list of the [server, uuid] 
-    - list(GRanges), list(gWalk), list(gGraph): a list containing an object
-    - Filepath to an RDS object
-- `visible`: Whether plot is visible
-
-If required columns are missing, an empty table will be returned with the
-required column names. The `type` column (indiciating the type of plot:
-scatterplot, genome, walk, bigwig, etc) is derived from `x` if not supplied by
-the user. For `GRanges`, the `type` and `field` (the name of the score column)
-must be specified by the user (either bigwig or scatterplot). The `source`
-column (indicating the name of the plot file inside the pgv data directory) is
-derived from the `type`, if not supplied by the user. 
-
-Unless an `overwrite` column is set, it will not overwrite existing plot files,
-instead it will just increment the filename of the new plot file (i.e
-coverage.json -> coverage2.json). For GRanges containing bigwig data, the
-GRange will be converted into a bigwig (with a unique name) and automaticaly
-uploaded to the default mskilab higlass server (see above for changing to a
-different server). If overwrite is set to TRUE, the converted bigwig file will
-be deleted after uploading.
-
-The `cores` parameter determines how many cores to use for parallel execution.
-By default, it will not run in parallel (i.e use 1 core).
-
-### remove_plots
-
-```r
-pgvdb$remove_plots(plots_to_remove, delete = FALSE)
-```
-
-Remove plots by passing a `data.table` with either:
-
-- `patient.id`: Remove all plots for a patient 
-- `patient.id` and `source`: Remove specific plots
-
-Or alternatively with `patient.id`, `server`, and `uuid`.
-
-The `delete` flag determines whether to also delete the source data files.
-
-Passing just `patient.id` will remove all plots for that patient.
-
-### validate
-
-```r
-pgvdb$validate()
-```
-
-Validate metadata and plot data, removing invalid entries. Is automatically
-called when adding/removing plots. Useful if you make manual changes to the
-pgvdb plots or metadata.
-
-
-### init_pgv
-
-```r 
-pgvdb$init_pgv(pgv_dir, build=FALSE)
-```
-
-Initialize a pgv instance loaded with the data in pgvdb at `pgv_dir`. This
-method will clone/pull the ![pgv repo](https://github.com/mskilab-org/pgv) and
-create symlinks in the pgv data directory that point to your pgvdb data. 
-
-If the `build` flag is set to `TRUE` it will build pgv instead of launching a
-local instance (useful when running on a remote server or hpc). In that case,
-you should set `pgv_dir` to be a directory inside whichever directory is served
-by your remote server (e.g `public_html`).
-
-### list_higlass_tilesets
-
-```r 
-pgvdb$list_higlass_tilesets(endpoint, username, password)
-```
-
-Return all bigwig tileset info on the higlass server as a data.table.
-
-```r 
-endpoint <- "http://10.1.29.225:8000/api/v1/tilesets/" # dev endpoint
-tilesets <- pgvdb$list_higlass_tilesets(
-    endpoint,
-    username = "username_here",
-    password = "password_here"
-)
-```
-
-
-
-### upload_to_higlass
-
-```r 
-pgvdb$upload_to_higlass(endpoint, datafile, filetype, datatype, coordSystem, name, username, password)
-```
-
-Upload a file to the higlass server. Will also add the file to the current
-pgvdb instance. Note that you will need to upload a `chromSizes.tsv` file
-first, before uploading other files. 
-
-```r 
-endpoint <- "http://10.1.29.225:8000/api/v1/tilesets/" # dev endpoint
-pgvdb$upload_to_higlass(
-    endpoint,
-    datafile = system.file("extdata", "test_data", "chromSizes.tsv", package = "Skilift"),
-    filetype = "chromsizes-tsv",
-    datatype = "chromsizes",
-    coordSystem = "hg38",
-    name = "hg38",
-    username = "username_here",
-    password = "password_here"
-)
-
-
-pgvdb$upload_to_higlass(
-    endpoint,
-    datafile = system.file("extdata", "test_data", "higlass_test_bigwig.bw", package = "Skilift"),
-    name = "test_bigwig",
-    filetype = "bigwig",
-    datatype = "vector",
-    coordSystem = "hg38",
-    username = "username_here",
-    password = "password_here"
-)
-```
-
-### delete_from_higlass
-
-```r 
- pgvdb$delete_from_higlass(endpoint, uuid, username, password)
-```
-
-Delete a file from the higlass server. Will also remove the plot from the pgvdb
-instance. Tilesets can only be deleted by their uuid.
