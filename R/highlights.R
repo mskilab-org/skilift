@@ -72,7 +72,7 @@ create_heme_highlights = function(
   criterias = list(
     is_small_in_guidelines = small_muts$gene %in% hemedb_guideline$GENE, ## accounts for merge step
     is_frequent = small_muts$gene %in% hemedb[hemedb$FREQ >= 5]$GENE,
-    is_tier2_or_better = small_muts$Tier <= 2
+    is_tier2_or_better = !is.na(small_muts$Tier) & small_muts$Tier <= 2
   )
   is_small_mutation_heme_relevant = base::Reduce("&", criterias)
   if (
@@ -269,7 +269,7 @@ create_heme_highlights = function(
   # any_cna_in_guidelines = length(intersect(cna$gene, hemedb_guideline$GENE)) > 0 ## accounts for merge stelater
   criterias = list(
     is_cna_in_guidelines = cna$gene %in% hemedb_guideline$GENE,
-    is_tier2_or_better = cna$Tier <= 2
+    is_tier2_or_better = !is.na(cna$Tier) & cna$Tier <= 2
   )
   is_cna_heme_relevant = Reduce("|", criterias)
   if (NROW(cna) > 0 && any(is_cna_heme_relevant)) {
@@ -328,7 +328,7 @@ create_heme_highlights = function(
     && TRUE ## this ensures that this is length one boolean, otherwise errors
   )
 
-  if (is_aml) {
+  if (is_aml && nzchar(karyotype_string)) {
     risk_level_eln = create_heme_highlights_eln_risk_score(
       small_muts = small_muts,
       svs = svs,

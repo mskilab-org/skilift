@@ -155,6 +155,66 @@ the cohort for that plot type. The lifter methods can be run in parallel, and
 the number of cores can be specified by setting the `cores` parameter. By
 default, the lifter methods will use 1 core.
 
+## Direct sample-wise CLI
+
+The direct lifter uses a TSV/CSV cohort with `sample` (TM number) and `patient`
+(MRN), without constructing the R6 `Cohort`. Each sample occupies one worker
+through direct events, heme highlights (heme mode only), summary tags, and metadata;
+`--mc-cores` limits concurrent samples, not parallelism within each stage.
+
+```sh
+Rscript R/lift_cli.R --source-dir . --cohort cohort.tsv --direct-input variants.tsv \
+  --output-data-prefix output --cohort-name MyCohort --mc-cores 4 --sample-column TM --patient-column MRN \
+  --schema schema.json
+```
+
+Use `--source-dir .` to load this checkout with `pkgload` (included with devtools).
+Without it, the script uses the installed Skilift package, which must provide
+`read_any_variants()` and the two creator functions. Use `--help` for options.
+In R, use `lift_cli(cohort, direct_input,
+output_data_dir, mc.cores = 4, sample_column = "TM", patient_column = "MRN")`.
+
+Identity columns default to schema fields mapped to `sample`/`patient`, or literal
+columns with those names. When both exist, both must match the cohort row.
+Patient-only inputs select that MRN's variants for each associated sample;
+unmapped inputs are allowed only for a single-sample cohort. Leading zeros are
+preserved in tabular file identifiers. Samples must be unique; patients may repeat.
+Unmatched rows are ignored, and samples without variants receive `[]`.
+For specimen IDs containing a TM number plus a suffix, explicitly extract the
+TM with `--sample-pattern '^TM[0-9]+-[0-9]+-[0-9]+'` and `--sample-column Sample`.
+Non-matching controls are ignored. The cohort must still contain bare TM numbers.
+
+Each `output/MyCohort/<TM>/` contains `filtered.events.json` and `metadata.json`.
+`output/MyCohort/datafiles.json` contains this run's metadata in cohort order, with TM as
+`pair`/`sample` and MRN as `patient`. No oncotable or other plot lifters run.
+Heme mode also writes `highlights.json`. Generated summaries are included in both
+metadata files. Existing relevance/tier rules apply; use `--show-all-tags`,
+`--show-all-small-muts-tags`, `--show-all-cna-tags`, or `--show-all-svs-tags`
+to include events without qualifying tiers in summary tags, not highlights.
+Use `--cohort-type heme` to enable heme highlights and summary rules.
+Accepted types: `heme`, `tumor_only`, `paired`. This flag overrides the common
+type in `--metadata-args`; non-missing per-sample `cohort_type` columns still win.
+`--metadata-args` accepts a JSON object of common `create_metadata()` arguments;
+non-missing cohort columns named like those arguments override the common values.
+The default is `tumor_only` mode without assuming a genome length. Worker errors
+give a nonzero CLI exit; already-written sample files remain.
+
+Optional `--datasets-json /path/to/datasets.json` registers the cohort after a
+successful lift. The catalog must exist (an empty array is valid). The cohort ID
+is its lowercase name; matching entries retain their display settings and get
+updated data paths. Other entries are retained. Only the supplied catalog changes.
+Publication updates the existing file through a read/write handle, preserving its
+inode, owner, mode, ACLs, and symlink target. Only the file needs write permission;
+the parent directory may be read-only. A per-user advisory lock in
+`~/.cache/Skilift/catalog-locks/` serializes this CLI's writers. Do not run other
+publishers or different publishing accounts concurrently. Readers that ignore
+the lock can observe a partial write; serialization precedes writing and the
+complete bytes are verified after flushing and truncation.
+GPFS external paths map to `/external/<group>/...`; other outputs use
+catalog-relative paths, requiring the catalog and data to be served together.
+The old `--output-data-dir` CLI flag is removed; the R API remains unchanged.
+
+
 ## OncoKB frameshift annotations
 
 `collect_oncokb` classifies frameshift consequences as `trunc` for both
