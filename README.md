@@ -77,8 +77,8 @@ should directly populate the `filtered.events.json`.
 {
   "Sample": "sample",
   "Genes": "gene",
-  "Type": "vartype",
-  "Variant.Effect": "type",
+  "Variant.Effect": "vartype",
+  "Type": "type",
   "Amino.Acid.Change": "Variant",
   "Coding": "variant_c",
   "Transcript": "transcript_id",
