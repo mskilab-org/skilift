@@ -1,5 +1,6 @@
 # Skilift
-Faciliates easier loading and manipulation of genomic data for use with [PGV](https://github.com/mskilab-org/pgv) and[Case Report](https://github.com/mskilab-org/case-report).
+Faciliates easier loading and manipulation of genomic data for use
+with [gOS](https://github.com/mskilab-org/gOS). 
 
 # Installation
 - To install directly from github: `devtools::install_github("mskilab-org/skilift")`
@@ -19,9 +20,6 @@ and `patient` (MRN), without constructing the R6 `Cohort`.
 Each sample occupies one worker through direct events, heme highlights
 (heme mode only), summary tags, and metadata; `--mc-cores` limits
 concurrent samples, not parallelism within each stage.
-
-
-
 
 
 ```sh
@@ -52,9 +50,9 @@ Rscript R/lift_cli.R \
   --datasets-json /gpfs/data/molecpathlab-research/external/case-report/prerelease/datasets.json
 ```
 
-The CLI intakes a tabular cohort file that requires at minimum "sample", and
-"patient" and column. We have provided a helper function that gives a
-minimal working example of what is required by Skilift.
+The CLI intakes a tabular cohort file that requires at minimum
+"sample", and "patient" and column. We have provided a helper function
+that gives a minimal working example of what is required by Skilift.
 
 ```bash
 $ column -t -s $'\t' /gpfs/home/hadik01/projects/Clinical_NYU/myeloseqer/cohort.tsv
@@ -71,8 +69,8 @@ mapping between the input variants and the key:value pair in the
 filtered_events.json.
 
 
-The below schema specifies what fields from the input variant table should directly populate the
-`filtered.events.json`.
+The below schema specifies what fields from the input variant table
+should directly populate the `filtered.events.json`.
 
 `myeloseqer.filtered-events.schema.json`
 ```json
@@ -92,10 +90,9 @@ The below schema specifies what fields from the input variant table should direc
 
 For example: the above CLI command outputs the below filtered.events.json
 for sample `TM26-317-0861` based on the provided arguments, and
-populates the relevant fields
+populates the relevant fields.
 
 `/gpfs/data/molecpathlab-research/external/myeloseqer-oncomine-gos/26-MGMQ178-direct/TM26-317-0861/filtered.events.json`
-
 **Note the below json example has comments, which are only for
 explanation purposes! Comments in the input json files are not
 supported by gOS!**
@@ -158,14 +155,13 @@ supported by gOS!**
   ...
 ]
 ```
-
+				
 Additionally, this CLI writes a new entry to a `datasets.json` which
-is a manifest that
-specifies to gOS classic where to look for per sample data
-(filtered_events.json, metadata.json) and cohort level data
-(datafiles.json). It additionally specifies expected metadata types in
-key `schema`, and has placeholders for additional columns that can be
-provided to filtered.events.json.
+is a manifest that specifies to gOS classic where to look for per
+sample data (filtered_events.json, metadata.json) and cohort level
+data (datafiles.json). It additionally specifies expected metadata
+types in key `schema`, and has placeholders for additional columns
+that can be provided to filtered.events.json.
 
 **NOTE: This CLI does NOT perform annotation of OncoKB, nor does it
 annotate gnomad, alphamissense, sift, polyphen, or clinvar. This is a
@@ -173,7 +169,7 @@ MINIMAL working example of direct pass through from a myeloseqer
 variant CSV + worksheet to the expected json features of gOS
 classic.**
 
-
+Example `/gpfs/data/molecpathlab-research/external/case-report/prerelease/datasets.json`
 ```json
 [
   {
@@ -182,7 +178,7 @@ classic.**
     "dataPath": "/external/molecpathlab-research/myeloseqer-oncomine-gos/26-MGMQ178-direct/",
     "datafilesPath": "/external/molecpathlab-research/myeloseqer-oncomine-gos/26-MGMQ178-direct/datafiles.json",
     "schema": [
-{
+	  {
         "id": "pair",
         "title": "Sample",
         "type": "string"
@@ -198,7 +194,7 @@ classic.**
         "type": "string"
       },
       {
-"id": "tags",
+        "id": "tags",
         "title": "Tags",
         "type": "pair"
       }
@@ -279,6 +275,8 @@ classic.**
 ]
 
 ```
+
+
 
 Use `--source-dir .` to load this checkout with `pkgload` (included with devtools).
 Without it, the script uses the installed Skilift package, which must provide
