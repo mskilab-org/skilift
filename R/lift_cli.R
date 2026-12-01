@@ -214,7 +214,7 @@ lift_cli <- function(cohort, direct_input, output_data_dir, mc.cores = 1L,
   invisible(metadata)
 }
 
-register_direct_dataset <- function(path, cohort_name, output_data_dir, cohort_type) {
+register_direct_dataset <- function(path, cohort_name, output_data_dir) {
   path <- normalizePath(path.expand(path), mustWork = TRUE)
   # Lock outside the catalog directory: its parent may be read-only.
   lock_dir <- path.expand("~/.cache/Skilift/catalog-locks")
@@ -255,22 +255,16 @@ register_direct_dataset <- function(path, cohort_name, output_data_dir, cohort_t
   }
   data_path <- paste0(data_path, "/")
   if (is.na(index)) {
-    entry <- list(id = id, title = cohort_name, schema = list(
-      list(id = "pair", title = "Sample", type = "string"),
-      list(id = "patient", title = "Patient", type = "string"),
-      list(id = "primary_site", title = "Primary Site", type = "string"),
-      list(id = "tags", title = "Tags", type = "pair")))
+    template <- jsonlite::fromJSON(system.file("extdata", "dataset-entry-template.json",
+      package = "Skilift", mustWork = TRUE), simplifyVector = FALSE)
+    entry <- c(list(id = id, title = cohort_name, dataPath = data_path,
+      datafilesPath = paste0(data_path, "datafiles.json")), template)
     index <- length(catalog) + 1L
   } else {
     entry <- catalog[[index]]
   }
   entry$dataPath <- data_path
   entry$datafilesPath <- paste0(data_path, "datafiles.json")
-  if (identical(cohort_type, "heme")) {
-    if (is.null(entry$presentationCapabilities)) entry$presentationCapabilities <- list()
-    if (is.null(entry$presentationCapabilities$report)) entry$presentationCapabilities$report <- list()
-    entry$presentationCapabilities$report$reportStyle <- "myeloseq"
-  }
   catalog[[index]] <- entry
   serialized <- charToRaw(paste0(jsonlite::toJSON(catalog,
     auto_unbox = TRUE, pretty = TRUE, null = "null"), "\n"))
@@ -286,13 +280,16 @@ register_direct_dataset <- function(path, cohort_name, output_data_dir, cohort_t
 
 #' Command-line entry point for direct sample lifting
 #'
+#' @details New catalog entries use the installed
+#' extdata/dataset-entry-template.json. Only id, title, dataPath, and datafilesPath
+#' are populated dynamically; existing entries retain their display settings.
 #' @param args Command-line arguments; defaults to commandArgs(trailingOnly = TRUE).
 #' @return The result of lift_cli(), invisibly, or NULL for --help.
 #' @export
 lift_cli_main <- function(args = commandArgs(trailingOnly = TRUE)) {
   usage <- paste(
     "Usage: Rscript R/lift_cli.R --cohort cohort.tsv --direct-input variants.tsv",
-    "       --output-data-prefix output --cohort-name NAME [--datasets-json datasets.json]",
+    "       --output-data-prefix output --cohort-name NAME [--datasets-json path1,path2,...]",
     "       [--mc-cores 1] [--sample-column TM]",
     "       [--patient-column MRN] [--schema schema.json]",
     "       [--metadata-args metadata.json]",
@@ -336,8 +333,21 @@ lift_cli_main <- function(args = commandArgs(trailingOnly = TRUE)) {
     stop("--cohort-name must be a non-empty, safe directory name")
   }
   output_data_dir <- file.path(path.expand(parsed[["output-data-prefix"]]), cohort_name)
-  if (!is.null(parsed[["datasets-json"]]) && !file.exists(path.expand(parsed[["datasets-json"]]))) {
-    stop("--datasets-json must name an existing JSON catalog")
+  dataset_paths <- character()
+  if (!is.null(parsed[["datasets-json"]])) {
+    value <- parsed[["datasets-json"]]
+    if (!nzchar(trimws(value)) || grepl(",\\s*$", value)) {
+      stop("--datasets-json must contain non-empty comma-delimited paths")
+    }
+    dataset_paths <- trimws(strsplit(value, ",", fixed = TRUE)[[1]])
+    if (any(!nzchar(dataset_paths))) {
+      stop("--datasets-json must contain non-empty comma-delimited paths")
+    }
+    dataset_paths <- path.expand(dataset_paths)
+    invalid <- !file.exists(dataset_paths) | dir.exists(dataset_paths)
+    if (any(invalid)) stop("--datasets-json catalogs do not exist or are directories: ",
+      paste(dataset_paths[invalid], collapse = ", "))
+    dataset_paths <- unique(normalizePath(dataset_paths, mustWork = TRUE))
   }
   metadata_args <- if (is.null(parsed[["metadata-args"]])) list() else
     jsonlite::fromJSON(parsed[["metadata-args"]], simplifyVector = TRUE)
@@ -357,9 +367,8 @@ lift_cli_main <- function(args = commandArgs(trailingOnly = TRUE)) {
     show_all_small_muts_tags = isTRUE(parsed[["show-all-small-muts-tags"]]),
     show_all_cna_tags = isTRUE(parsed[["show-all-cna-tags"]]),
     show_all_svs_tags = isTRUE(parsed[["show-all-svs-tags"]]))
-  if (!is.null(parsed[["datasets-json"]])) {
-    register_direct_dataset(parsed[["datasets-json"]], cohort_name, output_data_dir,
-      metadata_args$cohort_type)
+  for (dataset_path in dataset_paths) {
+    register_direct_dataset(dataset_path, cohort_name, output_data_dir)
   }
   invisible(metadata)
 }

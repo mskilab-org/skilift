@@ -5,6 +5,8 @@
   "Variant.Effect": "type",
   "Amino.Acid.Change": "Variant",
   "Coding": "variant_c",
+  "Transcript": "transcript_id",
+  "Locus": "Variant_g",
   "Frequency": "VAF",
   "Coverage": "depth"
 }

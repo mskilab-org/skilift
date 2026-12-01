@@ -1576,8 +1576,9 @@ load_segmentation_any <- function(seg_path) {
 #'
 #' Read VCF, MAF, TSV or CSV files into a data.table with GRanges-style
 #' columns: seqnames, start, end, strand, REF and ALT. Additional annotations
-#' are retained. Coordinates are 1-based and inclusive; chromosome names and
-#' allele representations are not changed. VCF records are not filtered or
+#' are retained. Coordinates are 1-based and inclusive; chromosome names are
+#' remapped to NCBI style with gUtils::remap_seqlevels(). Allele representations
+#' are not changed. VCF records are not filtered or
 #' expanded: multiple ALT alleles are comma-separated in a single row.
 #'
 #' @param variants A local file path, data.frame, data.table or GRanges.
@@ -1743,6 +1744,8 @@ read_any_variants <- function(variants, genome = "hg19", ...) {
     if (any(missing_seqnames & !("seqnames" %in% inferred_fields & inferred_missing))) {
         stop("Variant seqnames must not be missing or empty.")
     }
+    data.table::set(variants, j = "seqnames",
+        value = gUtils::remap_seqlevels(variants$seqnames, style = "NCBI"))
     coordinate <- function(x, field) {
         value <- if (is.numeric(x)) x else suppressWarnings(as.numeric(as.character(x)))
         if (any(is.na(value) & !(field %in% inferred_fields & inferred_missing)) ||

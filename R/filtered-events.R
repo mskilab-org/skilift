@@ -2727,6 +2727,14 @@ create_filtered_events_direct <- function(
   allele_location[alleles] <- paste0(location[alleles], " ", variants$REF[alleles], ">", variants$ALT[alleles])
   fill <- which(absent(events$Variant_g))
   if (length(fill)) data.table::set(events, i = fill, j = "Variant_g", value = allele_location[fill])
+  genomic_rows <- which(!absent(events$Variant_g) & grepl("^[^:[:space:]]+:", events$Variant_g))
+  if (length(genomic_rows)) {
+    genomic <- as.character(events$Variant_g[genomic_rows])
+    chromosomes <- sub(":.*$", "", genomic)
+    data.table::set(events, i = genomic_rows, j = "Variant_g",
+      value = paste0(gUtils::remap_seqlevels(chromosomes, style = "NCBI"),
+        substring(genomic, nchar(chromosomes) + 1L)))
+  }
   fill <- which(absent(events$Variant))
   if (length(fill)) data.table::set(events, i = fill, j = "Variant", value = events$Variant_g[fill])
   fill <- which(absent(events$type))

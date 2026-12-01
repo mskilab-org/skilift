@@ -4,8 +4,304 @@ Faciliates easier loading and manipulation of genomic data for use with [PGV](ht
 # Installation
 - To install directly from github: `devtools::install_github("mskilab-org/skilift")`
 - To install from source:
-    1. `git clone https://github.com/mskilab-org/skilift.git`
-    2. `devtools::load_all("path/to/clone")`
+	1. `git clone https://github.com/mskilab-org/skilift.git`
+	2. `devtools::load_all("path/to/clone")`
+
+
+## Quickstart (CLI)
+
+A CLI tool is provided to enable quick ingestion of minimal data into
+gOS. The direct lifter uses a TSV/CSV cohort with `sample` (TM number)
+and `patient` (MRN), without constructing the R6 `Cohort`.
+
+Each sample occupies one worker through direct events, heme highlights
+(heme mode only), summary tags, and metadata; `--mc-cores` limits
+concurrent samples, not parallelism within each stage.
+
+
+
+```sh
+pushd ~/git/skilift0 `# git branch direct_pass_filtered_events`
+
+Rscript -e '
+  pkgload::load_all(".", quiet = TRUE)
+  cohort <- Skilift::read_batch_workbook(
+	"/gpfs/home/hadik01/projects/Clinical_NYU/myeloseqer/26-MGMQ178.xlsm"
+  )
+  data.table::fwrite(
+	cohort,
+	"/gpfs/home/hadik01/projects/Clinical_NYU/myeloseqer/cohort.tsv",
+	sep = "\t"
+  )
+'
+Rscript R/lift_cli.R \
+  --source-dir . \
+  --cohort /gpfs/home/hadik01/projects/Clinical_NYU/myeloseqer/cohort.tsv \
+  --direct-input /gpfs/home/hadik01/projects/Clinical_NYU/myeloseqer/26-MGMQ178.csv \
+  --output-data-prefix /gpfs/data/molecpathlab-research/external/myeloseqer-oncomine-gos \
+  --cohort-name 26-MGMQ178-direct \
+  --cohort-type heme \
+  --mc-cores 4 \
+  --sample-column Sample \
+  --sample-pattern '^TM[0-9]+-[0-9]+-[0-9]+' \
+  --schema myeloseqer.filtered-events.schema.json \
+  --datasets-json /gpfs/data/molecpathlab-research/external/case-report/prerelease/datasets.json
+```
+
+The CLI intakes a tabular cohort file that requires at minimum "sample", and
+"patient" and column. We have provided a helper function that gives a
+minimal working example of what is required by Skilift.
+
+```bash
+$ column -t -s $'\t' /gpfs/home/hadik01/projects/Clinical_NYU/myeloseqer/cohort.tsv
+
+#Required      #Required    #Optional             #Optional
+sample         patient      primary_site          dna_ir_id
+TM26-317-0838  <mrn1>      Peripheral blood      TM26-317-0838-B26-9441
+TM26-317-0861  <mrn2>      Peripheral blood      TM26-317-0861-B26-9442
+TM26-317-1042  <mrn3>     Peripheral blood      TM26-317-1042-B26-9443
+```
+
+Additionally the `myeloseqer.filtered-events.schema.json` contains the
+mapping between the input variants and the key:value pair in the
+filtered_events.json.
+
+
+`myeloseqer.filtered-events.schema.json`
+```json
+{
+  "Sample": "sample",
+  "Genes": "gene",
+  "Type": "vartype",
+  "Variant.Effect": "type",
+  "Amino.Acid.Change": "Variant",
+  "Coding": "variant_c",
+  "Transcript": "transcript_id",
+  "Locus": "Variant_g",
+  "Frequency": "VAF",
+  "Coverage": "depth"
+}
+```
+
+This specifies what fields from the input should directly populate the
+`filtered.events.json` fields.
+
+For example: the above CLI command outputs this filtered.events.json
+for sample `TM26-317-0861` based on the provided arguments. And
+populates the relevant fields.
+
+`/gpfs/data/molecpathlab-research/external/myeloseqer-oncomine-gos/26-MGMQ178-direct/TM26-317-0861/filtered.events.json`
+```json
+[
+  {
+	"id": null,
+	"gene": "MPL",
+	"fusion_genes": null,
+	"fusion_gene_coords": null,
+	"fusion_cn": null,
+	"vartype": "SNV",
+	"type": "missense",
+	"Variant_g": "1:43815009", #
+	"Variant": "p.Trp515Leu",
+	"estimated_altered_copies": null,
+	"segment_cn": null,
+	"ref": null,
+	"alt": null,
+	"VAF": 24.77,
+	"Genome_Location": "1:43815009-43815009",
+	"Tier": null,
+	"role": null,
+	"gene_summary": null,
+	"variant_summary": null,
+	"effect": null,
+	"effect_description": null,
+	"therapeutics": null,
+	"resistances": null,
+	"diagnoses": null,
+	"prognoses": null,
+	"is_multi_hit_per_gene": null,
+	"tertiary_field": null,
+	"seqnames": "1",
+	"start": 43815009,
+	"end": 43815009,
+	"sample": "TM26-317-0861",
+	"variant_c": "c.1544G>T",
+	"transcript_id": "NM_005373.3",
+	"depth": 1998
+  },
+  ...
+]
+```
+
+datasets.json
+
+```json
+[
+  {
+	"id": "26-mgmq178-direct",
+	"title": "26-MGMQ178-direct",
+	"dataPath": "/external/molecpathlab-research/myeloseqer-oncomine-gos/26-MGMQ178-direct/",
+	"datafilesPath": "/external/molecpathlab-research/myeloseqer-oncomine-gos/26-MGMQ178-direct/datafiles.json",
+	"schema": [
+	  {
+		"id": "pair",
+		"title": "Sample",
+		"type": "string"
+	  },
+	  {
+		"id": "patient",
+		"title": "Patient",
+		"type": "string"
+	  },
+	  {
+		"id": "primary_site",
+		"title": "Primary Site",
+		"type": "string"
+	  },
+	  {
+		"id": "tags",
+		"title": "Tags",
+		"type": "pair"
+	  }
+	],
+	"defaultVisibleFilteredEventsColumns": [
+	  "location",
+	  "gene",
+	  "transcriptid",
+	  "variant",
+	  "role",
+	  "type",
+	  "effect",
+	  "tier",
+	  "altCounts",
+	  "refCounts",
+	  "vaf",
+	  "alphamissense",
+	  "sift",
+	  "polyphen2",
+	  "clinvar",
+	  "gnomad_af"
+	],
+	"optionalFilteredEventsColumns": [
+	  {
+		"id": "transcriptid",
+		"title": "Transcript ID",
+		"dataIndex": "transcript_id",
+		"viewType": "string-basic",
+		"width": 100
+	  },
+	  {
+		"id": "alphamissense",
+		"title": "AlphaMissense",
+		"dataIndex": "AlphaMissense",
+		"viewType": "class-icon",
+		"sortable": true
+	  },
+	  {
+		"id": "sift",
+		"title": "SIFT",
+		"dataIndex": "SIFT",
+		"viewType": "class-icon",
+		"sortable": true
+	  },
+	  {
+		"id": "polyphen2",
+		"title": "Polyphen2",
+		"dataIndex": "Polyphen2_HVAR",
+		"viewType": "class-icon",
+		"sortable": true
+	  },
+	  {
+		"id": "clinvar",
+		"title": "Clinvar",
+		"dataIndex": "Clinvar",
+		"viewType": "class-icon",
+		"sortable": true
+	  },
+	  {
+		"id": "gnomad_af",
+		"title": "gnomAD_AF",
+		"dataIndex": "gnomad_211_af",
+		"viewType": "formatted-number",
+		"rendererProps": {
+		  "format": ".2%"
+		},
+		"type": "numeric",
+		"width": 100,
+		"sortable": true
+	  }
+	],
+	"presentationCapabilities": {
+	  "report": {
+		"reportStyle": "myeloseq"
+	  }
+	}
+  }
+]
+
+```
+
+Use `--source-dir .` to load this checkout with `pkgload` (included with devtools).
+Without it, the script uses the installed Skilift package, which must provide
+`read_any_variants()` and the two creator functions. Use `--help` for options.
+In R, use `lift_cli(cohort, direct_input,
+output_data_dir, mc.cores = 4, sample_column = "TM", patient_column = "MRN")`.
+
+Identity columns default to schema fields mapped to `sample`/`patient`, or literal
+columns with those names. When both exist, both must match the cohort row.
+Patient-only inputs select that MRN's variants for each associated sample;
+unmapped inputs are allowed only for a single-sample cohort. Leading zeros are
+preserved in tabular file identifiers. Samples must be unique; patients may repeat.
+Unmatched rows are ignored, and samples without variants receive `[]`.
+For specimen IDs containing a TM number plus a suffix, explicitly extract the
+TM with `--sample-pattern '^TM[0-9]+-[0-9]+-[0-9]+'` and `--sample-column Sample`.
+Non-matching controls are ignored. The cohort must still contain bare TM numbers.
+
+Each `output/MyCohort/<TM>/` contains `filtered.events.json` and `metadata.json`.
+`output/MyCohort/datafiles.json` contains this run's metadata in cohort order, with TM as
+`pair`/`sample` and MRN as `patient`. No oncotable or other plot lifters run.
+Heme mode also writes `highlights.json`. Generated summaries are included in both
+metadata files. Existing relevance/tier rules apply; use `--show-all-tags`,
+`--show-all-small-muts-tags`, `--show-all-cna-tags`, or `--show-all-svs-tags`
+to include events without qualifying tiers in summary tags, not highlights.
+Use `--cohort-type heme` to enable heme highlights and summary rules.
+Accepted types: `heme`, `tumor_only`, `paired`. This flag overrides the common
+type in `--metadata-args`; non-missing per-sample `cohort_type` columns still win.
+`--metadata-args` accepts a JSON object of common `create_metadata()` arguments;
+non-missing cohort columns named like those arguments override the common values.
+The default is `tumor_only` mode without assuming a genome length. Worker errors
+give a nonzero CLI exit; already-written sample files remain.
+
+Optional `--datasets-json /path/to/datasets.json,/another/path/datasets.json`
+registers the cohort in every supplied catalog after a successful lift. Whitespace
+around paths is trimmed; empty entries are rejected and duplicate resolved paths
+are updated once. Every path must name an existing file (an empty JSON array is
+valid). The cohort ID is its lowercase name; matching entries retain their display
+settings and get updated data paths. Other entries are retained. Only supplied
+catalogs change. Updates are sequential, not a cross-catalog transaction: a later
+failure does not roll back earlier writes. Paths containing commas are unsupported.
+New entries use the installed `extdata/dataset-entry-template.json`, including the
+sample/patient schema, filtered-event columns, and `myeloseq` report style. Only
+`id`, `title`, `dataPath`, and `datafilesPath` are filled by the writer; existing
+entries retain their presentation settings. Read the template from R with:
+
+```r
+template <- jsonlite::fromJSON(system.file(
+  "extdata", "dataset-entry-template.json", package = "Skilift", mustWork = TRUE
+), simplifyVector = FALSE)
+```
+
+Publication updates the existing file through a read/write handle, preserving its
+inode, owner, mode, ACLs, and symlink target. Only the file needs write permission;
+the parent directory may be read-only. A per-user advisory lock in
+`~/.cache/Skilift/catalog-locks/` serializes this CLI's writers. Do not run other
+publishers or different publishing accounts concurrently. Readers that ignore
+the lock can observe a partial write; serialization precedes writing and the
+complete bytes are verified after flushing and truncation.
+GPFS external paths map to `/external/<group>/...`; other outputs use
+catalog-relative paths, requiring the catalog and data to be served together.
+The old `--output-data-dir` CLI flag is removed; the R API remains unchanged.
+
 
 # Usage with Case Reports
 The basic workflow is as follows:
@@ -27,42 +323,42 @@ The Cohort does a prefix search on the column names of the pairs table to extrac
 
 ```r
 default_col_mapping <- list(
-    pair = c("pair", "patient_id", "pair_id", "sample"),
-    tumor_type = c("tumor_type"),
-    tumor_details = c("tumor_details"),
-    disease = c("disease"),
-    primary_site = c("primary_site"),
-    inferred_sex = c("inferred_sex"),
-    structural_variants = c("structural_variants", "gridss_somatic", "gridss_sv", "svaba_sv", "sv", "svs"),
-    tumor_coverage = c("tumor_coverage", "dryclean_tumor", "tumor_dryclean_cov"),
-    somatic_snvs = c("somatic_snvs", "sage_somatic_vcf", "strelka_somatic_vcf", "strelka2_somatic_vcf", "somatic_snv", "snv_vcf", "somatic_snv_vcf"),
-    germline_snvs = c("germline_snvs", "sage_germline_vcf", "germline_snv", "germline_snv_vcf"),
-    het_pileups = c("het_pileups", "hets", "sites_txt", "hets_sites"),
-    somatic_snv_cn = c("somatic_snv_cn", "multiplicity"),
-    germline_snv_cn = c("germline_snv_cn", "germline_multiplicity"),
-    somatic_variant_annotations = c("somatic_variant_annotations", "annotated_bcf"),
-    germline_variant_annotations = c("germline_variant_annotations", "annotated_vcf_germline"),
-    oncokb_snv = c("oncokb_snv", "oncokb_maf", "maf"),
-    oncokb_cna = c("oncokb_cna", "cna"),
-    oncokb_fusions = c("oncokb_fusions", "oncokb_fusion", "fusion_maf"),
-    jabba_gg = c("jabba_gg", "jabba_simple", "jabba_rds", "jabba_simple_gg"),
-    karyograph = c("karyograph"),
-    balanced_jabba_gg = c("balanced_jabba_gg", "non_integer_balance", "balanced_gg"),
-    events = c("events", "complex"),
-    fusions = c("fusions"),
-    allelic_jabba_gg = c("allelic_jabba_gg", "lp_phased_balance", "allelic_gg"),
-    activities_sbs_signatures = c("activities_sbs_signatures", "sbs_activities"),
-    matrix_sbs_signatures = c("matrix_sbs_signatures", "sbs_matrix"),
-    decomposed_sbs_signatures = c("decomposed_sbs_signatures", "sbs_decomposed"),
-    activities_indel_signatures = c("activities_indel_signatures", "indel_activities"),
-    matrix_indel_signatures = c("matrix_indel_signatures", "indel_matrix"),
-    decomposed_indel_signatures = c("decomposed_indel_signatures", "indel_decomposed"),
-    hrdetect = c("hrdetect", "hrd"),
-    oncotable = c("oncotable"),
-    estimate_library_complexity = c("estimate_library_complexity", "library_complexity_metrics", "est_lib_complex"),
-    alignment_summary_metrics = c("alignment_summary_metrics", "alignment_metrics"),
-    insert_size_metrics = c("insert_size_metrics", "insert_metrics"),
-    wgs_metrics = c("wgs_metrics", "wgs_stats")
+	pair = c("pair", "patient_id", "pair_id", "sample"),
+	tumor_type = c("tumor_type"),
+	tumor_details = c("tumor_details"),
+	disease = c("disease"),
+	primary_site = c("primary_site"),
+	inferred_sex = c("inferred_sex"),
+	structural_variants = c("structural_variants", "gridss_somatic", "gridss_sv", "svaba_sv", "sv", "svs"),
+	tumor_coverage = c("tumor_coverage", "dryclean_tumor", "tumor_dryclean_cov"),
+	somatic_snvs = c("somatic_snvs", "sage_somatic_vcf", "strelka_somatic_vcf", "strelka2_somatic_vcf", "somatic_snv", "snv_vcf", "somatic_snv_vcf"),
+	germline_snvs = c("germline_snvs", "sage_germline_vcf", "germline_snv", "germline_snv_vcf"),
+	het_pileups = c("het_pileups", "hets", "sites_txt", "hets_sites"),
+	somatic_snv_cn = c("somatic_snv_cn", "multiplicity"),
+	germline_snv_cn = c("germline_snv_cn", "germline_multiplicity"),
+	somatic_variant_annotations = c("somatic_variant_annotations", "annotated_bcf"),
+	germline_variant_annotations = c("germline_variant_annotations", "annotated_vcf_germline"),
+	oncokb_snv = c("oncokb_snv", "oncokb_maf", "maf"),
+	oncokb_cna = c("oncokb_cna", "cna"),
+	oncokb_fusions = c("oncokb_fusions", "oncokb_fusion", "fusion_maf"),
+	jabba_gg = c("jabba_gg", "jabba_simple", "jabba_rds", "jabba_simple_gg"),
+	karyograph = c("karyograph"),
+	balanced_jabba_gg = c("balanced_jabba_gg", "non_integer_balance", "balanced_gg"),
+	events = c("events", "complex"),
+	fusions = c("fusions"),
+	allelic_jabba_gg = c("allelic_jabba_gg", "lp_phased_balance", "allelic_gg"),
+	activities_sbs_signatures = c("activities_sbs_signatures", "sbs_activities"),
+	matrix_sbs_signatures = c("matrix_sbs_signatures", "sbs_matrix"),
+	decomposed_sbs_signatures = c("decomposed_sbs_signatures", "sbs_decomposed"),
+	activities_indel_signatures = c("activities_indel_signatures", "indel_activities"),
+	matrix_indel_signatures = c("matrix_indel_signatures", "indel_matrix"),
+	decomposed_indel_signatures = c("decomposed_indel_signatures", "indel_decomposed"),
+	hrdetect = c("hrdetect", "hrd"),
+	oncotable = c("oncotable"),
+	estimate_library_complexity = c("estimate_library_complexity", "library_complexity_metrics", "est_lib_complex"),
+	alignment_summary_metrics = c("alignment_summary_metrics", "alignment_metrics"),
+	insert_size_metrics = c("insert_size_metrics", "insert_metrics"),
+	wgs_metrics = c("wgs_metrics", "wgs_stats")
 )
 ```
 
@@ -72,7 +368,7 @@ In case the column names in the pairs table do not match those in default column
 
 ```r
 custom_col_mapping <- list(
-    pair = "pid"
+	pair = "pid"
 )
 
 cohort <- Cohort$new(pairs_table, reference_name = 'hg19', col_mapping = custom_col_mapping)
@@ -94,7 +390,7 @@ cohort$validate_inputs()
 
 ## Lifters
 
-THe lifter methods are used to generate the plot files for Case Reports. Each lifter takes a cohort object as input and generates the plot files (in parallel) for all samples in the cohort to a specified `output_data_dir`. Some lifters take additional parameters. 
+THe lifter methods are used to generate the plot files for Case Reports. Each lifter takes a cohort object as input and generates the plot files (in parallel) for all samples in the cohort to a specified `output_data_dir`. Some lifters take additional parameters.
 
 The lifter methods are:
 
@@ -103,7 +399,7 @@ The lifter methods are:
 - `lift_hetsnps`: Create hetSNP plots as Apace Arrow files from GRanges.
 - `lift_filtered_events`: Create filtered events as JSON files from oncotable.
 - `lift_multiplicity`: Create multiplicity plots as JSON files from SNVplicity (https://github.com/mskilab-org/SNVplicity). Set `is_germline = TRUE` to generate germline multiplicity plots.
-- `lift_segment_width_distribution`: Create segment width distribution plots as JSON files. 
+- `lift_segment_width_distribution`: Create segment width distribution plots as JSON files.
 - `lift_signatures`: Create SBS and Indel signatures as JSON files from SigProfilerAssignment (https://github.com/AlexandrovLab/SigProfilerAssignment?tab=readme-ov-file)
 - `lift_variant_qc`: Create variant QC plots as JSON files from Strelka2 or Sage VCF files.
 - `lift_metadata`: Create metadata JSON files from assorted data (included qc metrics, etc).
@@ -155,89 +451,6 @@ the cohort for that plot type. The lifter methods can be run in parallel, and
 the number of cores can be specified by setting the `cores` parameter. By
 default, the lifter methods will use 1 core.
 
-## Direct sample-wise CLI
-
-The direct lifter uses a TSV/CSV cohort with `sample` (TM number) and `patient`
-(MRN), without constructing the R6 `Cohort`. Each sample occupies one worker
-through direct events, heme highlights (heme mode only), summary tags, and metadata;
-`--mc-cores` limits concurrent samples, not parallelism within each stage.
-
-```sh
-pushd ~/git/skilift0 `# git branch direct_pass_filtered_events`
-
-Rscript -e '
-  pkgload::load_all(".", quiet = TRUE)
-  cohort <- Skilift::read_batch_workbook(
-    "/gpfs/home/hadik01/projects/Clinical_NYU/myeloseqer/26-MGMQ178.xlsm"
-  )
-  data.table::fwrite(
-    cohort,
-    "/gpfs/home/hadik01/projects/Clinical_NYU/myeloseqer/cohort.tsv",
-    sep = "\t"
-  )
-'
-Rscript R/lift_cli.R \
-  --source-dir . \
-  --cohort /gpfs/home/hadik01/projects/Clinical_NYU/myeloseqer/cohort.tsv \
-  --direct-input /gpfs/home/hadik01/projects/Clinical_NYU/myeloseqer/26-MGMQ178.csv \
-  --output-data-prefix /gpfs/data/molecpathlab-research/external/myeloseqer-oncomine-gos \
-  --cohort-name 26-MGMQ178-direct \
-  --cohort-type heme \
-  --mc-cores 4 \
-  --sample-column Sample \
-  --sample-pattern '^TM[0-9]+-[0-9]+-[0-9]+' \
-  --schema myeloseqer.filtered-events.schema.json \
-  --datasets-json /gpfs/data/molecpathlab-research/external/content/datasets.json
-
-```
-
-Use `--source-dir .` to load this checkout with `pkgload` (included with devtools).
-Without it, the script uses the installed Skilift package, which must provide
-`read_any_variants()` and the two creator functions. Use `--help` for options.
-In R, use `lift_cli(cohort, direct_input,
-output_data_dir, mc.cores = 4, sample_column = "TM", patient_column = "MRN")`.
-
-Identity columns default to schema fields mapped to `sample`/`patient`, or literal
-columns with those names. When both exist, both must match the cohort row.
-Patient-only inputs select that MRN's variants for each associated sample;
-unmapped inputs are allowed only for a single-sample cohort. Leading zeros are
-preserved in tabular file identifiers. Samples must be unique; patients may repeat.
-Unmatched rows are ignored, and samples without variants receive `[]`.
-For specimen IDs containing a TM number plus a suffix, explicitly extract the
-TM with `--sample-pattern '^TM[0-9]+-[0-9]+-[0-9]+'` and `--sample-column Sample`.
-Non-matching controls are ignored. The cohort must still contain bare TM numbers.
-
-Each `output/MyCohort/<TM>/` contains `filtered.events.json` and `metadata.json`.
-`output/MyCohort/datafiles.json` contains this run's metadata in cohort order, with TM as
-`pair`/`sample` and MRN as `patient`. No oncotable or other plot lifters run.
-Heme mode also writes `highlights.json`. Generated summaries are included in both
-metadata files. Existing relevance/tier rules apply; use `--show-all-tags`,
-`--show-all-small-muts-tags`, `--show-all-cna-tags`, or `--show-all-svs-tags`
-to include events without qualifying tiers in summary tags, not highlights.
-Use `--cohort-type heme` to enable heme highlights and summary rules.
-Accepted types: `heme`, `tumor_only`, `paired`. This flag overrides the common
-type in `--metadata-args`; non-missing per-sample `cohort_type` columns still win.
-`--metadata-args` accepts a JSON object of common `create_metadata()` arguments;
-non-missing cohort columns named like those arguments override the common values.
-The default is `tumor_only` mode without assuming a genome length. Worker errors
-give a nonzero CLI exit; already-written sample files remain.
-
-Optional `--datasets-json /path/to/datasets.json` registers the cohort after a
-successful lift. The catalog must exist (an empty array is valid). The cohort ID
-is its lowercase name; matching entries retain their display settings and get
-updated data paths. Other entries are retained. Only the supplied catalog changes.
-Publication updates the existing file through a read/write handle, preserving its
-inode, owner, mode, ACLs, and symlink target. Only the file needs write permission;
-the parent directory may be read-only. A per-user advisory lock in
-`~/.cache/Skilift/catalog-locks/` serializes this CLI's writers. Do not run other
-publishers or different publishing accounts concurrently. Readers that ignore
-the lock can observe a partial write; serialization precedes writing and the
-complete bytes are verified after flushing and truncation.
-GPFS external paths map to `/external/<group>/...`; other outputs use
-catalog-relative paths, requiring the catalog and data to be served together.
-The old `--output-data-dir` CLI flag is removed; the R API remains unchanged.
-
-
 ## OncoKB frameshift annotations
 
 `collect_oncokb` classifies frameshift consequences as `trunc` for both
@@ -253,4 +466,3 @@ consequence classification rules are unchanged. Blank, missing, or unknown
 protein annotations do not establish a frameshift type by themselves.
 The new forms are a fallback after the existing rules: compound consequences
 already classified as splice, missense, in-frame, or UTR retain that type.
-

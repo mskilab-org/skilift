@@ -1,0 +1,76 @@
+{
+  "schema": [
+    {"id": "pair", "title": "Sample", "type": "string"},
+    {"id": "patient", "title": "Patient", "type": "string"},
+    {"id": "primary_site", "title": "Primary Site", "type": "string"},
+    {"id": "tags", "title": "Tags", "type": "pair"}
+  ],
+  "defaultVisibleFilteredEventsColumns": [
+    "location",
+    "gene",
+    "transcriptid",
+    "variant",
+    "role",
+    "type",
+    "effect",
+    "tier",
+    "altCounts",
+    "refCounts",
+    "vaf",
+    "alphamissense",
+    "sift",
+    "polyphen2",
+    "clinvar",
+    "gnomad_af"
+  ],
+  "optionalFilteredEventsColumns": [
+    {
+      "id": "transcriptid",
+      "title": "Transcript ID",
+      "dataIndex": "transcript_id",
+      "viewType": "string-basic",
+      "width": 100
+    },
+    {
+      "id": "alphamissense",
+      "title": "AlphaMissense",
+      "dataIndex": "AlphaMissense",
+      "viewType": "class-icon",
+      "sortable": true
+    },
+    {
+      "id": "sift",
+      "title": "SIFT",
+      "dataIndex": "SIFT",
+      "viewType": "class-icon",
+      "sortable": true
+    },
+    {
+      "id": "polyphen2",
+      "title": "Polyphen2",
+      "dataIndex": "Polyphen2_HVAR",
+      "viewType": "class-icon",
+      "sortable": true
+    },
+    {
+      "id": "clinvar",
+      "title": "Clinvar",
+      "dataIndex": "Clinvar",
+      "viewType": "class-icon",
+      "sortable": true
+    },
+    {
+      "id": "gnomad_af",
+      "title": "gnomAD_AF",
+      "dataIndex": "gnomad_211_af",
+      "viewType": "formatted-number",
+      "rendererProps": {"format": ".2%"},
+      "type": "numeric",
+      "width": 100,
+      "sortable": true
+    }
+  ],
+  "presentationCapabilities": {
+    "report": {"reportStyle": "myeloseq"}
+  }
+}

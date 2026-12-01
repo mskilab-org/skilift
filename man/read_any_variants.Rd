@@ -22,8 +22,9 @@ A data.table with the six standard columns first, followed by
 \description{
 Read VCF, MAF, TSV or CSV files into a data.table with GRanges-style
 columns: seqnames, start, end, strand, REF and ALT. Additional annotations
-are retained. Coordinates are 1-based and inclusive; chromosome names and
-allele representations are not changed. VCF records are not filtered or
+are retained. Coordinates are 1-based and inclusive; chromosome names are
+remapped to NCBI style with gUtils::remap_seqlevels(). Allele representations
+are not changed. VCF records are not filtered or
 expanded: multiple ALT alleles are comma-separated in a single row.
 }
 \details{

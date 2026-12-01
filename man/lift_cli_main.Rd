@@ -12,8 +12,10 @@ lift_cli_main(args = commandArgs(trailingOnly = TRUE))
 \value{The result of lift_cli(), invisibly, or NULL for --help.}
 \description{Command-line entry point for direct sample lifting}
 \details{The CLI requires --output-data-prefix and --cohort-name and writes to
-<prefix>/<name>/. Optional --datasets-json registers the successful output in an
-existing catalog, preserving other entries and matching dataset display settings.
+<prefix>/<name>/. Optional --datasets-json accepts comma-delimited existing catalog
+paths and registers the successful output in each, preserving other entries and
+matching dataset display settings. Whitespace is trimmed and duplicate resolved
+paths are updated once. Updates are sequential; failures do not roll back earlier writes.
 GPFS external paths use the deployed web-path convention; other paths are relative
 to the catalog directory. --output-data-dir is no longer accepted.}
 \details{Catalog updates use an in-place read/write file handle, so a writable
@@ -21,3 +23,6 @@ catalog can be updated under a read-only parent directory without replacing its
 inode or symlink target. A per-user advisory lock serializes this CLI's writers.
 Do not run other publishers concurrently; readers ignoring the lock may observe
 partial writes. Serialized contents are flushed, truncated, and verified.}
+\details{New catalog entries use the installed extdata/dataset-entry-template.json.
+Only id, title, dataPath, and datafilesPath are populated dynamically; existing
+entries retain their display settings.}

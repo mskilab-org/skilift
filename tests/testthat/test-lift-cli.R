@@ -193,7 +193,7 @@ test_that("inferred loci with per-sample negative calls yield empty event arrays
     Locus = c("chr1:10", "Negative", "chr2:20-21"))
   suppressWarnings(lift_cli(cohort, variants, directory))
   expect_identical(vapply(cli_records(directory, "A"), `[[`, character(1),
-    "Genome_Location"), c("chr1:10-10", "chr2:20-21"))
+    "Genome_Location"), c("1:10-10", "2:20-21"))
   expect_identical(cli_records(directory, "B"), list())
   expect_identical(cli_records(directory, "C"), list())
 })
@@ -248,9 +248,20 @@ test_that("named CLI outputs register only their cohort and preserve catalog set
   expect_identical(catalog[[2]]$dataPath, "output/Example/")
   expect_identical(catalog[[2]]$datafilesPath, "output/Example/datafiles.json")
   expect_identical(catalog[[2]]$presentationCapabilities$report$reportStyle, "myeloseq")
+  expect_identical(vapply(catalog[[2]]$schema, `[[`, character(1), "id"),
+    c("pair", "patient", "primary_site", "tags"))
+  expect_identical(unlist(catalog[[2]]$defaultVisibleFilteredEventsColumns),
+    c("location", "gene", "transcriptid", "variant", "role", "type", "effect", "tier",
+      "altCounts", "refCounts", "vaf", "alphamissense", "sift", "polyphen2", "clinvar", "gnomad_af"))
+  expect_identical(vapply(catalog[[2]]$optionalFilteredEventsColumns, `[[`, character(1), "dataIndex"),
+    c("transcript_id", "AlphaMissense", "SIFT", "Polyphen2_HVAR", "Clinvar", "gnomad_211_af"))
+  expect_identical(catalog[[2]]$optionalFilteredEventsColumns[[6]]$rendererProps$format, ".2%")
   expect_identical(jsonlite::fromJSON(file.path(directory, catalog[[2]]$datafilesPath))$pair, "A")
   catalog[[2]]$title <- "Custom title"
   catalog[[2]]$custom <- list(color = "blue")
+  catalog[[2]]$defaultVisibleFilteredEventsColumns <- list("gene", "variant")
+  catalog[[2]]$optionalFilteredEventsColumns <- list(list(id = "custom", dataIndex = "custom"))
+  catalog[[2]]$presentationCapabilities$report$reportStyle <- "custom"
   jsonlite::write_json(catalog, catalog_path, auto_unbox = TRUE)
   suppressWarnings(lift_cli_main(args))
   updated <- jsonlite::fromJSON(catalog_path, simplifyVector = FALSE)
@@ -261,12 +272,15 @@ test_that("named CLI outputs register only their cohort and preserve catalog set
   log <- tempfile()
   system2(file.path(R.home("bin"), "Rscript"), c("-e", shQuote(code)),
     stdout = log, stderr = log, wait = FALSE)
-  for (attempt in seq_len(100L)) {
-    if (file.exists(log) && any(grepl("locked", readLines(log, warn = FALSE)))) break
+  ready <- FALSE
+  for (attempt in seq_len(500L)) {
+    ready <- file.exists(log) && any(readLines(log, warn = FALSE) == "locked")
+    if (ready) break
     Sys.sleep(0.02)
   }
+  expect_true(ready, info = "Child process must acquire the catalog lock before contention check")
   expect_error(Skilift:::register_direct_dataset(catalog_path, "Example",
-    file.path(directory, "output", "Example"), "heme"), "Catalog is locked")
+    file.path(directory, "output", "Example")), "Catalog is locked")
   Sys.sleep(5)
   unlink(log)
   expect_error(lift_cli_main(c("--output-data-dir", directory)), "Unknown option")
@@ -276,4 +290,38 @@ test_that("named CLI outputs register only their cohort and preserve catalog set
   writeLines("[]", catalog_path)
   suppressWarnings(lift_cli_main(args))
   expect_identical(jsonlite::fromJSON(catalog_path, simplifyVector = FALSE)[[1]]$id, "example")
+})
+
+test_that("comma-delimited catalog destinations update independently", {
+  directory <- tempfile()
+  dir.create(directory)
+  on.exit(unlink(directory, recursive = TRUE))
+  nested <- file.path(directory, "nested")
+  dir.create(nested)
+  catalogs <- c(file.path(directory, "datasets.json"), file.path(nested, "datasets.json"))
+  for (path in catalogs) writeLines("[]", path)
+  cohort <- file.path(directory, "cohort.tsv")
+  variants <- file.path(directory, "variants.tsv")
+  data.table::fwrite(data.frame(sample = "A", patient = "001"), cohort, sep = "\t")
+  data.table::fwrite(data.frame(sample = "A", chr = "1", pos = 10L), variants, sep = "\t")
+  prefix <- file.path(directory, "output")
+  args <- c("--cohort", cohort, "--direct-input", variants,
+    "--output-data-prefix", prefix, "--cohort-name", "Example", "--datasets-json")
+  for (bad in c("", paste0(catalogs[1], ","), paste0(",", catalogs[1]),
+      paste(catalogs[1], "", catalogs[2], sep = ","))) {
+    expect_error(lift_cli_main(c(args, bad)), "non-empty")
+  }
+  expect_error(lift_cli_main(c(args, paste(catalogs[1], file.path(directory, "missing"), sep = ","))),
+    "do not exist")
+  expect_false(dir.exists(prefix))
+  expect_identical(readLines(catalogs[1]), "[]")
+  suppressWarnings(lift_cli_main(c(args, paste(catalogs[1], catalogs[2], catalogs[1], sep = ", "))))
+  first <- jsonlite::fromJSON(catalogs[1], simplifyVector = FALSE)
+  second <- jsonlite::fromJSON(catalogs[2], simplifyVector = FALSE)
+  expect_identical(first[[1]]$id, "example")
+  expect_identical(second[[1]]$id, "example")
+  expect_identical(second[[1]]$presentationCapabilities$report$reportStyle, "myeloseq")
+  expect_identical(first[[1]]$datafilesPath, "output/Example/datafiles.json")
+  expect_identical(second[[1]]$datafilesPath, "../output/Example/datafiles.json")
+  expect_identical(jsonlite::fromJSON(file.path(nested, second[[1]]$datafilesPath))$pair, "A")
 })
