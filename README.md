@@ -28,18 +28,18 @@ pushd ~/git/skilift
 Rscript -e '
   pkgload::load_all(".", quiet = TRUE)
   cohort <- Skilift::read_batch_workbook(
-    "/gpfs/home/hadik01/projects/Clinical_NYU/myeloseqer/26-MGMQ178.xlsm"
+    "/gpfs/data/molecpathlab-research/myeloseqer/minimal_test_hadik01/26-MGMQ178.xlsm"
   )
   data.table::fwrite(
     cohort,
-    "/gpfs/home/hadik01/projects/Clinical_NYU/myeloseqer/cohort.tsv",
+    "/gpfs/data/molecpathlab-research/myeloseqer/minimal_test_hadik01/cohort.tsv",
     sep = "\t"
   )
 '
 Rscript R/lift_cli.R \
   --source-dir . \
-  --cohort /gpfs/home/hadik01/projects/Clinical_NYU/myeloseqer/cohort.tsv \
-  --direct-input /gpfs/home/hadik01/projects/Clinical_NYU/myeloseqer/26-MGMQ178.csv \
+  --cohort /gpfs/data/molecpathlab-research/myeloseqer/minimal_test_hadik01/cohort.tsv \
+  --direct-input /gpfs/data/molecpathlab-research/myeloseqer/minimal_test_hadik01/26-MGMQ178.csv \
   --output-data-prefix /gpfs/data/molecpathlab-research/external/myeloseqer-oncomine-gos \
   --cohort-name 26-MGMQ178-direct \
   --cohort-type heme \
