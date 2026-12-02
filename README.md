@@ -51,7 +51,7 @@ Rscript R/lift_cli.R \
   --sample-column Sample \
   --sample-pattern '^TM[0-9]+-[0-9]+-[0-9]+' \
   --schema myeloseqer.filtered-events.schema.json \
-  --datasets-json /gpfs/data/molecpathlab-research/external/case-report/prerelease/datasets.json
+  --datasets-json /gpfs/data/molecpathlab-research/external/content/datasets.json
 ```
 
 The CLI intakes a tabular cohort file that requires at minimum
@@ -173,7 +173,7 @@ MINIMAL working example of direct pass through from a myeloseqer
 variant CSV + worksheet to the expected json features of gOS
 classic.**
 
-Example `/gpfs/data/molecpathlab-research/external/case-report/prerelease/datasets.json`
+Example `/gpfs/data/molecpathlab-research/external/content/datasets.json`
 ```json
 [
   {
