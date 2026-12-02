@@ -23,7 +23,10 @@ concurrent samples, not parallelism within each stage.
 
 
 ```sh
-pushd ~/git/skilift
+
+cd ${PIXI_HOME} && pixi shell `# Run this line if you are using the pixi recipe`
+git clone https://github.com/mskilab-org/skilift.git /path/to/skilift
+cd /path/to/skilift
 
 Rscript -e '
   pkgload::load_all(".", quiet = TRUE)
