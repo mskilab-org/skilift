@@ -24,7 +24,8 @@ concurrent samples, not parallelism within each stage.
 
 ```sh
 
-cd ${PIXI_HOME} && pixi shell `# Run this line if you are using the pixi recipe`
+cd ${PIXI_HOME} && pixi shell `# Run this line if you used the pixi recipe to install R - this will start the environment with the proper dependencies`
+
 git clone https://github.com/mskilab-org/skilift.git /path/to/skilift
 cd /path/to/skilift
 
