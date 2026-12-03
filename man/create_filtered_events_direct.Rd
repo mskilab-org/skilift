@@ -34,8 +34,8 @@ are omitted, except fields already named as standard gOS event fields.}
 with sample_column. Otherwise an existing sample field is retained.}
 \item{annotations}{Optional right input or named annotation-source descriptors
 accepted by left_join_events(). Joins run before JSON field projection;
-schema may map added annotation columns to JSON fields. Source descriptors
-can disable ALT/transcript matching when those keys are unavailable.}
+added annotation columns are retained automatically, and schema may rename
+them. Source descriptors can disable ALT/transcript matching when absent.}
 }
 \value{
 A jsonlite JSON string, or a data.table when return_table is TRUE.

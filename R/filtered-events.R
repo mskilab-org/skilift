@@ -2622,8 +2622,8 @@ create_oncotable <- function(
 #'   with sample_column. Otherwise an existing sample field is retained.
 #' @param annotations Optional right input or named annotation-source descriptors
 #'   accepted by left_join_events(). Joins run before JSON field projection;
-#'   schema may map added annotation columns to JSON fields. Source descriptors
-#'   can disable ALT/transcript matching when those keys are unavailable.
+#'   added annotation columns are retained automatically, and schema may rename
+#'   them. Source descriptors can disable ALT/transcript matching when absent.
 #' @return A jsonlite JSON string, or a data.table when return_table is TRUE.
 #'   Empty inputs return an empty JSON array. Missing annotations are null.
 #' @details Genome_Location and Variant_g are derived from coordinates and
@@ -2687,7 +2687,12 @@ create_filtered_events_direct <- function(
   }
 
   variants <- read_any_variants(direct_input)
-  if (!is.null(annotations)) variants <- left_join_events(variants, annotations)
+  annotation_fields <- character()
+  if (!is.null(annotations)) {
+    original_fields <- data.table::copy(names(variants))
+    variants <- left_join_events(variants, annotations)
+    annotation_fields <- setdiff(names(variants), original_fields)
+  }
   missing_sources <- setdiff(names(mapping), names(variants))
   if (length(missing_sources)) stop("Schema input columns not found: ", paste(missing_sources, collapse = ", "))
   if (!is.null(sample_column) && !sample_column %in% names(variants)) {
@@ -2710,7 +2715,7 @@ create_filtered_events_direct <- function(
     is_multi_hit_per_gene = NA, tertiary_field = NA_character_,
     seqnames = NA_character_, start = NA_integer_, end = NA_integer_, sample = NA_character_
   )
-  fields <- union(names(field_types), unname(mapping))
+  fields <- union(union(names(field_types), unname(mapping)), setdiff(annotation_fields, names(mapping)))
   sources <- stats::setNames(fields, fields)
   sources[unname(mapping)] <- names(mapping)
   selected <- sources %in% names(variants)
@@ -3765,7 +3770,7 @@ merge_oncokb_multiplicity <- function(
 #' @param left,right Variant inputs accepted by read_any_variants(). Unlike
 #'   that reader, table column names are preserved. Alternatively, right may
 #'   be a named list of source descriptors, each containing input and optional
-#'   schema, columns, by_alt, by_transcript and type overrides. Sources join
+#'   schema, left_schema, columns, by_alt, by_transcript and type overrides. Sources join
 #'   sequentially in list order; names do not automatically prefix columns.
 #' @param left_schema,right_schema Named character vectors or lists mapping
 #'   input columns to roles: seqnames, start, end, REF, ALT, transcript or locus.
@@ -3820,7 +3825,7 @@ left_join_events <- function(
     if (is.null(names(right)) || anyNA(names(right)) || any(!nzchar(names(right))) ||
         anyDuplicated(names(right))) stop("Annotation sources must be a named list")
     result <- left
-    allowed <- c("input", "schema", "columns", "by_alt", "by_transcript", "type")
+    allowed <- c("input", "schema", "left_schema", "columns", "by_alt", "by_transcript", "type")
     for (source in names(right)) {
       descriptor <- right[[source]]
       if (!is.list(descriptor) || is.null(names(descriptor)) ||
@@ -3832,7 +3837,7 @@ left_join_events <- function(
         if (name %in% names(descriptor)) descriptor[[name]] else default
       }
       result <- left_join_events(result, descriptor$input,
-        left_schema = left_schema, right_schema = option("schema", right_schema),
+        left_schema = option("left_schema", left_schema), right_schema = option("schema", right_schema),
         by_alt = option("by_alt", by_alt), by_transcript = option("by_transcript", by_transcript),
         type = option("type", type), columns = option("columns", columns), suffix = suffix)
     }

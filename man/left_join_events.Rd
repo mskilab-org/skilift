@@ -20,7 +20,7 @@ left_join_events(
 \item{left, right}{Variant inputs accepted by read_any_variants(). Unlike
 that reader, table column names are preserved. Alternatively, right may
 be a named list of source descriptors, each containing input and optional
-schema, columns, by_alt, by_transcript and type overrides. Sources join
+schema, left_schema, columns, by_alt, by_transcript and type overrides. Sources join
 sequentially in list order; names do not automatically prefix columns.}
 \item{left_schema, right_schema}{Named character vectors or lists mapping
 input columns to roles: seqnames, start, end, REF, ALT, transcript or locus.

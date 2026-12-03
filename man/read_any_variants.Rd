@@ -37,9 +37,18 @@ Common coordinate and allele column aliases are recognized,
   A unique matching column is parsed for all rows; explicit coordinate
   columns take precedence. Non-locus rows (such as negative controls) are
   retained with missing inferred coordinates. Ambiguous columns error.
-  Missing REF or ALT columns are filled with NA, not guessed from coding
-  or genotype annotations. Without an end column or a parsed locus, the
-  reference allele length determines the end (at least one base).
-  Missing strand values become \code{*}. Input tables are not modified by
-  reference. Invalid explicit coordinates produce an error.
+Missing REF or ALT columns are inferred from a unique column
+whose first three rows contain nucleotide pairs such as \code{G/T}; a
+\code{Genotype} column takes precedence. Slash-delimited values are split
+once, case is normalized to uppercase, and invalid later values become
+missing. Numeric and phased genotypes are not inferred. Explicit REF and ALT
+columns take precedence, including for rows with missing values. Without an
+end column, the reference allele length determines the end (at least one
+base); point loci use the same rule, while explicit locus ranges retain their
+end. Complete \code{vcf_pos}, \code{vcf_ref} and \code{vcf_alt} columns supply
+normalized start, REF and ALT, and the end is derived from REF length while
+original columns remain available. Descriptive OncoKB MAF text is parsed with
+quote-aware handling of tabs, newlines and doubled quotes.
+Missing strand values become \code{*}. Input tables are not modified by
+reference. Invalid explicit coordinates produce an error.
 }

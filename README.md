@@ -46,7 +46,7 @@ Rscript R/lift_cli.R \
   --mc-cores 4 \
   --sample-column Sample \
   --sample-pattern '^TM[0-9]+-[0-9]+-[0-9]+' \
-  --schema myeloseqer.filtered-events.schema.json \
+  --event-schema myeloseqer.filtered-events.schema.json \
   --datasets-json /gpfs/data/molecpathlab-research/external/case-report/prerelease/datasets.json
 ```
 
@@ -283,6 +283,82 @@ Without it, the script uses the installed Skilift package, which must provide
 `read_any_variants()` and the two creator functions. Use `--help` for options.
 In R, use `lift_cli(cohort, direct_input,
 output_data_dir, mc.cores = 4, sample_column = "TM", patient_column = "MRN")`.
+
+### Join existing OncoKB and echtvar annotations
+
+The direct CLI accepts precomputed annotations; it does not run either annotator:
+
+```sh
+Rscript R/lift_cli.R --source-dir . \
+  --cohort cohort.tsv --direct-input variants.csv \
+  --sample-column Sample --event-schema events.json \
+  --input oncokb.genomic.maf --schema oncokb.json \
+  --input 'annotations/{sample}/annotated.vcf' --schema echtvar.json \
+  --output-data-prefix output --cohort-name Annotated
+```
+
+`oncokb.json` (input columns → join roles and output fields):
+
+```json
+{
+  "sample_column": "Tumor_Sample_Barcode",
+  "left_schema": {
+    "seqnames": "seqnames", "start": "start", "end": "end",
+    "REF": "REF", "ALT": "ALT", "Transcript": "transcript"
+  },
+  "schema": {
+    "seqnames": "seqnames", "start": "start", "end": "end",
+    "vcf_ref": "REF", "vcf_alt": "ALT", "Transcript_ID": "transcript"
+  },
+  "columns": {
+    "VARIANT_SUMMARY": "variant_summary",
+    "MUTATION_EFFECT_DESCRIPTION": "effect_description"
+  }
+}
+```
+
+`echtvar.json`:
+
+```json
+{
+  "left_schema": {
+    "seqnames": "seqnames", "start": "start", "end": "end",
+    "REF": "REF", "ALT": "ALT", "Transcript": "transcript"
+  },
+  "schema": {
+    "seqnames": "seqnames", "start": "start", "end": "end",
+    "REF": "REF", "ALT": "ALT", "TRANSCRIPT": "transcript"
+  },
+  "columns": {
+    "clinvar_CLNSIG": "clinvar_significance",
+    "gnomad_211_af": "gnomad_af"
+  }
+}
+```
+
+Schemas accept JSON paths or inline JSON; the R API also accepts named lists.
+`columns` selections appear in event JSON without repeating them in `events.json`.
+Repeat `--input PATH --schema JSON` pairs in the required join order; they must
+stay adjacent. `--event-schema` maps direct-input fields. Omit `columns` to
+include non-key annotation columns unchanged; specify it to select and rename
+fields. Omit join mappings to guess common headers.
+ALT/transcript equality defaults on; set `by_transcript` or `by_alt` to `false`
+explicitly when a source lacks the key. `type` defaults to `equal`; ranged modes
+are those of `left_join_events()`.
+
+Shared MAFs are parsed once and subset by sample before joining. `{sample}` paths
+use the exact cohort sample ID. Shared VCFs without a sample column are site
+databases; use per-sample paths or `sample_column` for sample-specific payloads.
+The optional `sample_pattern` also applies to annotation sample columns.
+In R, pass `annotations = list(list(input = "first.maf", schema = "first.json"),
+list(input = "second.vcf", schema = "second.json"))` to `lift_cli()`.
+
+`read_any_variants()` recognizes nucleotide pairs such as `G/T` and `CAA/C` in
+`Genotype`; numeric `0/1` calls are not REF/ALT strings. Complete
+`vcf_pos`/`vcf_ref`/`vcf_alt` MAF fields supply original VCF coordinates and alleles,
+including the reference span of deletions. Existing CSV annotations are not
+reclassified; archive transcript arrays and scores are not reinterpreted.
+
 
 Identity columns default to schema fields mapped to `sample`/`patient`, or literal
 columns with those names. When both exist, both must match the cohort row.

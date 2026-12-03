@@ -134,7 +134,7 @@ test_that("tabular CLI inputs preserve leading zeros and emit usable sample JSON
   jsonlite::write_json(list(cohort_type = "heme", tumor_type = "common"), metadata_path, auto_unbox = TRUE)
   output <- file.path(directory, "out")
   suppressWarnings(lift_cli_main(c("--cohort", cohort_path, "--direct-input", variants_path,
-    "--output-data-prefix", directory, "--cohort-name", "out", "--mc-cores", "2", "--schema", schema_path,
+    "--output-data-prefix", directory, "--cohort-name", "out", "--mc-cores", "2", "--event-schema", schema_path,
     "--metadata-args", metadata_path)))
   expect_identical(vapply(cli_records(output, "0001"), `[[`, character(1), "gene"), "A1")
   expect_identical(jsonlite::fromJSON(file.path(output, "datafiles.json"))$patient,

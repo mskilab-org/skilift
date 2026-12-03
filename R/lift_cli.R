@@ -25,6 +25,14 @@
 #' @param show_all_small_muts_tags Include all small mutations in summary tags.
 #' @param show_all_cna_tags Include all copy-number events in summary tags.
 #' @param show_all_svs_tags Include all fusion events in summary tags.
+#' @param annotations Ordered list of annotation sources. Each source is a list
+#'   with input (file path or variant table) and schema (JSON path, inline JSON,
+#'   or descriptor list). Paths may contain \code{\{sample\}}. Descriptor fields:
+#'   schema (right column to join role), left_schema, columns (annotation column
+#'   to output JSON field), sample_column, by_alt, by_transcript, and type.
+#'   Column names refer to read_any_variants() output. A flat column-to-role
+#'   mapping is accepted. ALT/transcript matching default to TRUE. Joins run in
+#'   source order; selected fields are exported without another event mapping.
 #' @details When both identity columns are present, both must match. Patient-only
 #'   inputs select the same MRN's variants for each associated TM number. An input
 #'   without identity columns is accepted only for a single-sample cohort.
@@ -36,7 +44,8 @@ lift_cli <- function(cohort, direct_input, output_data_dir, mc.cores = 1L,
                      sample_column = NULL, patient_column = NULL, schema = NULL,
                      metadata_args = list(), sample_pattern = NULL,
                      show_all_tags = FALSE, show_all_small_muts_tags = FALSE,
-                     show_all_cna_tags = FALSE, show_all_svs_tags = FALSE) {
+                     show_all_cna_tags = FALSE, show_all_svs_tags = FALSE,
+                     annotations = list()) {
   scalar_name <- function(x) is.character(x) && length(x) == 1L &&
     !is.na(x) && nzchar(x)
   if (is.character(cohort) && scalar_name(cohort)) {
@@ -89,11 +98,6 @@ lift_cli <- function(cohort, direct_input, output_data_dir, mc.cores = 1L,
   metadata_columns <- intersect(metadata_columns, names(cohort))
 
   # Parse once before forking; workers inherit the table via copy-on-write.
-  if (scalar_name(direct_input) &&
-      grepl("\\.(tsv|csv|txt|maf)(\\.(gz|bgz))?$", direct_input, ignore.case = TRUE)) {
-    direct_input <- data.table::fread(file = path.expand(direct_input),
-      keepLeadingZeros = TRUE, check.names = FALSE)
-  }
   variants <- read_any_variants(direct_input)
   located <- !is.na(variants$seqnames) & !is.na(variants$start) & !is.na(variants$end)
   if (any(!located)) {
@@ -153,6 +157,17 @@ lift_cli <- function(cohort, direct_input, output_data_dir, mc.cores = 1L,
     data.table::set(variants, j = sample_column, value = extracted)
   }
   if (length(identity_columns)) data.table::setindexv(variants, unname(identity_columns))
+  if (!is.list(annotations)) stop("annotations must be an ordered list of input/schema sources")
+  annotation_sources <- lapply(seq_along(annotations), function(i) {
+    source <- annotations[[i]]
+    if (!is.list(source) || is.null(source$input) || anyDuplicated(names(source)) ||
+        any(!names(source) %in% c("input", "schema"))) stop("Each annotation source requires input and optional schema")
+    .cli_annotation_source(source$input, source$schema, paste0("annotation ", i), cohort$sample, sample_pattern)
+  })
+  if (length(annotation_sources)) names(annotation_sources) <- paste0("annotation", seq_along(annotation_sources))
+  for (source in annotation_sources) {
+    .event_join_keys(variants[0], source$left_schema, source$by_alt, source$by_transcript, "left")
+  }
   output_data_dir <- path.expand(output_data_dir)
   if (!dir.exists(output_data_dir) && !dir.create(output_data_dir, recursive = TRUE)) {
     stop("Cannot create output directory: ", output_data_dir)
@@ -171,8 +186,10 @@ lift_cli <- function(cohort, direct_input, output_data_dir, mc.cores = 1L,
       rows <- variants[key, on = unname(identity_columns), which = TRUE, nomatch = 0L]
       selected <- variants[rows]
     }
+    annotations <- lapply(annotation_sources, function(source) source$load(sample))
     out <- create_filtered_events_direct(selected, schema = schema, pair = sample,
-      out_file = file.path(sample_dir, "filtered.events.json"), return_table = TRUE)
+      out_file = file.path(sample_dir, "filtered.events.json"), return_table = TRUE,
+      annotations = if (length(annotations)) annotations else NULL)
     args <- metadata_defaults
     for (column in metadata_columns) {
       value <- cohort[[column]][[i]]
@@ -213,6 +230,99 @@ lift_cli <- function(cohort, direct_input, output_data_dir, mc.cores = 1L,
     dataframe = "rows", auto_unbox = TRUE, pretty = TRUE, null = "null", na = "null")
   invisible(metadata)
 }
+
+.cli_annotation_source <- function(input, config, kind, samples, sample_pattern) {
+  if (is.null(input)) {
+    if (!is.null(config)) stop(kind, " schema requires an annotation input")
+    return(NULL)
+  }
+  scalar <- function(x) is.character(x) && length(x) == 1L && !is.na(x) && nzchar(x)
+  if (scalar(config) && is.null(names(config))) {
+    config <- jsonlite::fromJSON(config, simplifyVector = FALSE)
+  }
+  if (is.null(config)) config <- list()
+  flat_mapping <- is.character(config) || (is.list(config) && all(vapply(config, scalar, logical(1))))
+  if (length(config) && flat_mapping) {
+    roles <- c("seqnames", "start", "end", "REF", "ALT", "transcript", "locus")
+    if (all(unlist(config, use.names = FALSE) %in% roles)) config <- list(schema = config)
+  }
+  allowed <- c("schema", "left_schema", "columns", "sample_column", "by_alt", "by_transcript", "type")
+  if (!is.list(config) || (length(config) && (is.null(names(config)) ||
+      anyNA(names(config)) || any(!nzchar(names(config))) || anyDuplicated(names(config)) ||
+      any(!names(config) %in% allowed)))) stop(kind, " schema must be a JSON join descriptor")
+  mapping <- function(value, name) {
+    if (is.null(value)) return(NULL)
+    if (!(is.list(value) || is.character(value)) || is.null(names(value)) ||
+        anyNA(names(value)) || any(!nzchar(names(value))) || anyDuplicated(names(value)) ||
+        !all(vapply(as.list(value), scalar, logical(1)))) stop(kind, " ", name, " must be an input-to-output mapping")
+    value <- stats::setNames(vapply(as.list(value), identity, character(1)), names(value))
+    if (anyDuplicated(unname(value))) stop(kind, " ", name, " targets must be unique")
+    value
+  }
+  config$schema <- mapping(config$schema, "schema")
+  config$left_schema <- mapping(config$left_schema, "left_schema")
+  config$columns <- mapping(config$columns, "columns")
+  for (flag in c("by_alt", "by_transcript")) {
+    if (is.null(config[[flag]])) config[[flag]] <- TRUE
+    if (!is.logical(config[[flag]]) || length(config[[flag]]) != 1L || is.na(config[[flag]])) {
+      stop(kind, " ", flag, " must be TRUE or FALSE")
+    }
+  }
+  if (is.null(config$type)) config$type <- "equal"
+  config$type <- match.arg(config$type, c("equal", "any", "within", "start", "end"))
+  if (!is.null(config$sample_column) && !scalar(config$sample_column)) stop(kind, " sample_column must be a column name")
+  template <- scalar(input) && grepl("{sample}", input, fixed = TRUE)
+  if (is.character(input)) {
+    if (!scalar(input)) stop(kind, " input must be a single path")
+    paths <- if (template) vapply(samples, function(s) gsub("{sample}", s, input, fixed = TRUE), character(1)) else input
+    paths <- path.expand(paths)
+    if (any(!file.exists(paths) | dir.exists(paths))) stop(kind, " annotation file does not exist: ",
+      paste(paths[!file.exists(paths) | dir.exists(paths)], collapse = ", "))
+  }
+  load_table <- function(value) {
+    table <- read_any_variants(value)
+    sample_column <- config$sample_column
+    if (is.null(sample_column) && "Tumor_Sample_Barcode" %in% names(table)) sample_column <- "Tumor_Sample_Barcode"
+    if (is.null(sample_column) && "sample" %in% names(table)) sample_column <- "sample"
+    if (!is.null(sample_column)) {
+      if (!sample_column %in% names(table)) stop(kind, " sample column not found: ", sample_column)
+      ids <- as.character(table[[sample_column]])
+      if (!is.null(sample_pattern)) {
+        matches <- regexpr(sample_pattern, ids, perl = TRUE)
+        keep <- !is.na(ids) & matches > 0L
+        extracted <- rep(NA_character_, length(ids))
+        extracted[keep] <- regmatches(ids, matches)
+        ids <- extracted
+      }
+      data.table::set(table, j = sample_column, value = ids)
+      data.table::setindexv(table, sample_column)
+    }
+    columns <- config$columns
+    keys <- .event_join_keys(table[0], config$schema, config$by_alt, config$by_transcript, kind)
+    if (is.null(columns)) {
+      selected <- setdiff(names(table), c(keys$columns, sample_column))
+      columns <- stats::setNames(selected, selected)
+    }
+    missing <- setdiff(names(columns), names(table))
+    if (length(missing)) stop(kind, " annotation columns not found: ", paste(missing, collapse = ", "))
+    if (!length(columns)) stop(kind, " has no selected annotation columns")
+    list(table = table, sample_column = sample_column, columns = columns)
+  }
+  shared <- if (!template) load_table(input) else NULL
+  load <- function(sample) {
+    data <- if (template) load_table(gsub("{sample}", sample, input, fixed = TRUE)) else shared
+    table <- data$table
+    if (!is.null(data$sample_column)) {
+      key <- stats::setNames(list(sample), data$sample_column)
+      rows <- table[key, on = data$sample_column, which = TRUE, nomatch = 0L]
+      table <- table[rows]
+    }
+    list(input = table, schema = config$schema, left_schema = config$left_schema,
+      columns = data$columns, by_alt = config$by_alt, by_transcript = config$by_transcript, type = config$type)
+  }
+  list(load = load, left_schema = config$left_schema, by_alt = config$by_alt, by_transcript = config$by_transcript)
+}
+
 
 register_direct_dataset <- function(path, cohort_name, output_data_dir) {
   path <- normalizePath(path.expand(path), mustWork = TRUE)
@@ -291,8 +401,9 @@ lift_cli_main <- function(args = commandArgs(trailingOnly = TRUE)) {
     "Usage: Rscript R/lift_cli.R --cohort cohort.tsv --direct-input variants.tsv",
     "       --output-data-prefix output --cohort-name NAME [--datasets-json path1,path2,...]",
     "       [--mc-cores 1] [--sample-column TM]",
-    "       [--patient-column MRN] [--schema schema.json]",
+    "       [--patient-column MRN] [--event-schema events.json]",
     "       [--metadata-args metadata.json]",
+    "       [--input annotations.maf --schema annotation.json] ...",
     "       [--cohort-type heme|tumor_only|paired]",
     "       [--source-dir path/to/Skilift-checkout]",
     "       [--sample-pattern '^TM[0-9]+-[0-9]+-[0-9]+']",
@@ -308,13 +419,29 @@ lift_cli_main <- function(args = commandArgs(trailingOnly = TRUE)) {
     return(invisible(NULL))
   }
   options <- c("cohort", "direct-input", "output-data-prefix", "cohort-name", "datasets-json", "mc-cores",
-    "sample-column", "patient-column", "schema", "metadata-args", "sample-pattern", "source-dir", "cohort-type")
+    "sample-column", "patient-column", "event-schema", "metadata-args", "sample-pattern", "source-dir", "cohort-type",
+    "input", "schema")
   flags <- c("show-all-tags", "show-all-small-muts-tags", "show-all-cna-tags", "show-all-svs-tags")
   parsed <- list()
+  annotations <- list()
+  pending_input <- NULL
   i <- 1L
   while (i <= length(args)) {
     name <- sub("^--", "", args[i])
     if (!startsWith(args[i], "--") || !name %in% c(options, flags)) stop("Unknown option: ", args[i])
+    if (!is.null(pending_input) && name != "schema") stop("Each --input must be immediately followed by --schema")
+    if (name %in% c("input", "schema")) {
+      if (i == length(args) || startsWith(args[i + 1L], "--")) stop("Missing value for --", name)
+      if (name == "input") {
+        pending_input <- args[i + 1L]
+      } else {
+        if (is.null(pending_input)) stop("--schema requires a preceding --input; use --event-schema for direct events")
+        annotations[[length(annotations) + 1L]] <- list(input = pending_input, schema = args[i + 1L])
+        pending_input <- NULL
+      }
+      i <- i + 2L
+      next
+    }
     if (name %in% names(parsed)) stop("Duplicate option: --", name)
     if (name %in% flags) {
       parsed[[name]] <- TRUE
@@ -325,6 +452,7 @@ lift_cli_main <- function(args = commandArgs(trailingOnly = TRUE)) {
     parsed[[name]] <- args[i + 1L]
     i <- i + 2L
   }
+  if (!is.null(pending_input)) stop("Each --input requires --schema")
   required <- c("cohort", "direct-input", "output-data-prefix", "cohort-name")
   missing <- setdiff(required, names(parsed))
   if (length(missing)) stop("Missing options: --", paste(missing, collapse = ", --"), "\n", usage)
@@ -361,7 +489,8 @@ lift_cli_main <- function(args = commandArgs(trailingOnly = TRUE)) {
     output_data_dir = output_data_dir,
     mc.cores = if (is.null(parsed[["mc-cores"]])) 1L else suppressWarnings(as.numeric(parsed[["mc-cores"]])),
     sample_column = parsed[["sample-column"]], patient_column = parsed[["patient-column"]],
-    schema = parsed$schema, metadata_args = metadata_args,
+    schema = parsed[["event-schema"]], metadata_args = metadata_args,
+    annotations = annotations,
     sample_pattern = parsed[["sample-pattern"]],
     show_all_tags = isTRUE(parsed[["show-all-tags"]]),
     show_all_small_muts_tags = isTRUE(parsed[["show-all-small-muts-tags"]]),
@@ -387,6 +516,7 @@ if (sys.nframe() == 0L && any(grepl("^--file=", commandArgs()))) {
         pkgload::load_all(args[source_option + 1L], quiet = TRUE)
       }
       read_any_variants <- Skilift::read_any_variants
+      lift_cli <- Skilift::lift_cli
       create_filtered_events_direct <- Skilift::create_filtered_events_direct
       create_metadata <- Skilift::create_metadata
       create_heme_highlights <- Skilift::create_heme_highlights

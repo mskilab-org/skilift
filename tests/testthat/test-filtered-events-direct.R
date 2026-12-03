@@ -126,4 +126,7 @@ test_that("create_filtered_events_direct: annotations from multi-source descript
   json2 <- create_filtered_events_direct(input, schema = c(added_score = 'VAF'), annotations = descriptors2)
   rec2 <- jsonlite::fromJSON(json2)
   expect_equal(rec2$VAF, c(0.42, 0.42))
+  expect_false("added_score" %in% names(rec2))
+  automatic <- jsonlite::fromJSON(create_filtered_events_direct(input, annotations = descriptors))
+  expect_equal(automatic$added_score, 0.42)
 })
