@@ -10,7 +10,8 @@ create_filtered_events_direct(
   schema = NULL,
   out_file = NULL,
   return_table = FALSE,
-  pair = NULL
+  pair = NULL,
+  annotations = NULL
 )
 }
 \arguments{
@@ -31,6 +32,10 @@ are omitted, except fields already named as standard gOS event fields.}
 \item{return_table}{Return the data.table instead of JSON (default FALSE).}
 \item{pair}{Optional sample identifier for all records. Mutually exclusive
 with sample_column. Otherwise an existing sample field is retained.}
+\item{annotations}{Optional right input or named annotation-source descriptors
+accepted by left_join_events(). Joins run before JSON field projection;
+schema may map added annotation columns to JSON fields. Source descriptors
+can disable ALT/transcript matching when those keys are unavailable.}
 }
 \value{
 A jsonlite JSON string, or a data.table when return_table is TRUE.

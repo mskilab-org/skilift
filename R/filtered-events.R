@@ -2620,6 +2620,10 @@ create_oncotable <- function(
 #' @param return_table Return the data.table instead of JSON (default FALSE).
 #' @param pair Optional sample identifier for all records. Mutually exclusive
 #'   with sample_column. Otherwise an existing sample field is retained.
+#' @param annotations Optional right input or named annotation-source descriptors
+#'   accepted by left_join_events(). Joins run before JSON field projection;
+#'   schema may map added annotation columns to JSON fields. Source descriptors
+#'   can disable ALT/transcript matching when those keys are unavailable.
 #' @return A jsonlite JSON string, or a data.table when return_table is TRUE.
 #'   Empty inputs return an empty JSON array. Missing annotations are null.
 #' @details Genome_Location and Variant_g are derived from coordinates and
@@ -2634,7 +2638,8 @@ create_filtered_events_direct <- function(
     schema = NULL,
     out_file = NULL,
     return_table = FALSE,
-    pair = NULL
+    pair = NULL,
+    annotations = NULL
 ) {
   scalar_name <- function(x) is.character(x) && length(x) == 1L && !is.na(x) && nzchar(x)
   if (!is.null(sample_column) && !scalar_name(sample_column)) stop("sample_column must be a single column name")
@@ -2682,6 +2687,7 @@ create_filtered_events_direct <- function(
   }
 
   variants <- read_any_variants(direct_input)
+  if (!is.null(annotations)) variants <- left_join_events(variants, annotations)
   missing_sources <- setdiff(names(mapping), names(variants))
   if (length(missing_sources)) stop("Schema input columns not found: ", paste(missing_sources, collapse = ", "))
   if (!is.null(sample_column) && !sample_column %in% names(variants)) {
@@ -3747,4 +3753,253 @@ merge_oncokb_multiplicity <- function(
 
   oncokb_multiplicity$multiplicity_id_match <- skey$subject.id
   return(oncokb_multiplicity)
+}
+
+
+#' Left join variant annotations by genomic keys
+#'
+#' Join MAF, TSV, VCF, data.frame, data.table or GRanges inputs without
+#' modifying input tables. Exact joins use data.table; interval joins use
+#' gUtils::gr_construct_by() and gUtils::gr.findoverlaps().
+#'
+#' @param left,right Variant inputs accepted by read_any_variants(). Unlike
+#'   that reader, table column names are preserved. Alternatively, right may
+#'   be a named list of source descriptors, each containing input and optional
+#'   schema, columns, by_alt, by_transcript and type overrides. Sources join
+#'   sequentially in list order; names do not automatically prefix columns.
+#' @param left_schema,right_schema Named character vectors or lists mapping
+#'   input columns to roles: seqnames, start, end, REF, ALT, transcript or locus.
+#'   For example c(chr = "seqnames", pos = "start", tx = "transcript").
+#'   Unspecified roles are guessed from common column names, case-insensitively.
+#'   Without coordinate columns, a unique chromosome:position or
+#'   chromosome:start-end column is detected using only the first three rows.
+#'   An explicit locus mapping bypasses this probe.
+#' @param by_alt,by_transcript Also match ALT and transcript (both TRUE by
+#'   default). Enabled keys must have a column on both sides; disable explicitly
+#'   for inputs without these fields. Transcript versions are matched literally.
+#' @param type equal (default) requires identical chromosome, start and end.
+#'   any matches intersecting ranges; within requires the left range to be
+#'   contained in the right; start or end require the corresponding boundary
+#'   to match. Strand is ignored. ALT/transcript constraints apply to every type.
+#' @param columns Right columns to append. NULL selects all except recognized
+#'   coordinate, allele and transcript columns. A character vector selects columns; a named vector or list maps
+#'   input column names to output names, e.g. c(score = "annotation_score").
+#' @param suffix Two suffixes for colliding left/right output names.
+#' @return A data.table in left-row order, with multiple matches expanded in
+#'   right-row order and missing annotations for unmatched rows. Missing, empty
+#'   or dot keys never match, including other missing keys.
+#' @details Coordinates are 1-based, inclusive and normalized to NCBI chromosome
+#'   names for matching only. Without end, REF length determines the interval
+#'   (or a single position without REF). Alleles, including comma-separated
+#'   multiallelic ALT values, are literal: this is not MAF/VCF indel normalization
+#'   or reference-aware variant equivalence. All matches are retained, including
+#'   many-to-many matches; large duplicate groups can produce large outputs.
+#' @export
+left_join_events <- function(
+    left,
+    right,
+    left_schema = NULL,
+    right_schema = NULL,
+    by_alt = TRUE,
+    by_transcript = TRUE,
+    type = c("equal", "any", "within", "start", "end"),
+    columns = NULL,
+    suffix = c(".x", ".y")
+) {
+  type <- match.arg(type)
+  for (flag in c("by_alt", "by_transcript")) {
+    value <- get(flag)
+    if (!is.logical(value) || length(value) != 1L || is.na(value)) {
+      stop(flag, " must be TRUE or FALSE")
+    }
+  }
+  if (!is.character(suffix) || length(suffix) != 2L || anyNA(suffix)) {
+    stop("suffix must contain two non-missing strings")
+  }
+  if (is.list(right) && !is.data.frame(right)) {
+    if (is.null(names(right)) || anyNA(names(right)) || any(!nzchar(names(right))) ||
+        anyDuplicated(names(right))) stop("Annotation sources must be a named list")
+    result <- left
+    allowed <- c("input", "schema", "columns", "by_alt", "by_transcript", "type")
+    for (source in names(right)) {
+      descriptor <- right[[source]]
+      if (!is.list(descriptor) || is.null(names(descriptor)) ||
+          anyDuplicated(names(descriptor)) || !"input" %in% names(descriptor) ||
+          any(!names(descriptor) %in% allowed)) {
+        stop("Invalid annotation source descriptor: ", source)
+      }
+      option <- function(name, default) {
+        if (name %in% names(descriptor)) descriptor[[name]] else default
+      }
+      result <- left_join_events(result, descriptor$input,
+        left_schema = left_schema, right_schema = option("schema", right_schema),
+        by_alt = option("by_alt", by_alt), by_transcript = option("by_transcript", by_transcript),
+        type = option("type", type), columns = option("columns", columns), suffix = suffix)
+    }
+    return(if (length(right)) result else data.table::copy(.read_variant_input(left)))
+  }
+
+  left <- .read_variant_input(left)
+  right <- .read_variant_input(right)
+  lkey <- .event_join_keys(left, left_schema, by_alt, by_transcript, "left")
+  rkey <- .event_join_keys(right, right_schema, by_alt, by_transcript, "right")
+  if (is.null(columns)) {
+    selected <- setdiff(names(right), rkey$columns)
+    output_names <- selected
+  } else {
+    if (!(is.character(columns) || is.list(columns)) ||
+        !all(vapply(as.list(columns), function(x) is.character(x) &&
+          length(x) == 1L && !is.na(x) && nzchar(x), logical(1)))) {
+      stop("columns must select column names or map input columns to output names")
+    }
+    output_names <- unname(unlist(columns, use.names = FALSE))
+    selected <- if (is.null(names(columns))) output_names else names(columns)
+    if (anyNA(selected) || any(!nzchar(selected)) || anyDuplicated(selected) ||
+        anyDuplicated(output_names)) stop("columns must have unique non-empty input and output names")
+    if (any(!selected %in% names(right))) stop("Right columns not found: ",
+      paste(setdiff(selected, names(right)), collapse = ", "))
+  }
+  left_names <- names(left)
+  common <- intersect(left_names, output_names)
+  left_names[left_names %in% common] <- paste0(left_names[left_names %in% common], suffix[1L])
+  output_names[output_names %in% common] <- paste0(output_names[output_names %in% common], suffix[2L])
+  if (anyDuplicated(c(left_names, output_names))) stop("Output column names collide; choose columns or suffix")
+
+  join_columns <- data.table::copy(names(lkey$table))
+  li <- which(stats::complete.cases(lkey$table))
+  ri <- which(stats::complete.cases(rkey$table))
+  matches <- data.table::data.table(left_id = integer(), right_id = integer())
+  if (length(li) && length(ri)) {
+    lk <- if (length(li) == nrow(lkey$table)) lkey$table else lkey$table[li]
+    rk <- if (length(ri) == nrow(rkey$table)) rkey$table else rkey$table[ri]
+    if (type == "equal") {
+      data.table::set(lk, j = "left_id", value = li)
+      data.table::set(rk, j = "right_id", value = ri)
+      matches <- rk[lk, on = join_columns, nomatch = 0L, allow.cartesian = TRUE,
+        .(left_id = i.left_id, right_id)]
+    } else {
+      by <- setdiff(join_columns, c("seqnames", "start", "end"))
+      # Integer group IDs avoid delimiter collisions in gr_construct_by().
+      if (length(by)) {
+        groups <- unique(rk[, by, with = FALSE])
+        data.table::set(groups, j = "event_group", value = seq_len(nrow(groups)))
+        lgroup <- groups[lk, on = by, event_group]
+        rgroup <- groups[rk, on = by, event_group]
+        keep <- which(!is.na(lgroup))
+        li <- li[keep]
+        lk <- lk[keep]
+        lk <- lk[, c("seqnames", "start", "end"), with = FALSE]
+        rk <- rk[, c("seqnames", "start", "end"), with = FALSE]
+        data.table::set(lk, j = "event_group", value = lgroup[keep])
+        data.table::set(rk, j = "event_group", value = rgroup)
+        by <- "event_group"
+      }
+      if (!length(by)) by <- NULL
+      if (length(li)) {
+        make_ranges <- function(keys) {
+          ranges <- GenomicRanges::GRanges(seqnames = keys$seqnames,
+            ranges = IRanges::IRanges(keys$start, keys$end))
+          if (length(by)) ranges$event_group <- keys$event_group
+          gUtils::gr_construct_by(ranges, by = by)
+        }
+        query <- make_ranges(lk)
+        subject <- make_ranges(rk)
+        hits <- gUtils::gr.findoverlaps(query, subject, type = type, return.type = "data.table")
+        if (nrow(hits)) matches <- data.table::data.table(
+          left_id = li[hits$query.id], right_id = ri[hits$subject.id])
+      }
+    }
+  }
+  data.table::setorderv(matches, c("left_id", "right_id"))
+  rows <- matches[data.table::data.table(left_id = seq_len(nrow(left))), on = "left_id",
+    allow.cartesian = TRUE]
+  result <- left[rows$left_id]
+  data.table::setnames(result, left_names)
+  for (j in seq_along(selected)) {
+    data.table::set(result, j = output_names[j], value = right[[selected[j]]][rows$right_id])
+  }
+  result
+}
+
+.event_join_keys <- function(input, schema, by_alt, by_transcript, side) {
+  if (anyDuplicated(names(input))) stop(side, " column names must be unique")
+  aliases <- .variant_column_aliases
+  aliases$ALT <- c(aliases$ALT, "allele")
+  aliases$transcript <- c("transcript", "transcript_id", "transcriptid", "feature",
+    "annotation_transcript", "enst", "refseq", "transcript_name")
+  roles <- c("seqnames", "start", "end", "REF", "ALT", "transcript", "locus")
+  mapping <- stats::setNames(rep(NA_character_, length(roles)), roles)
+  if (!is.null(schema)) {
+    if (!(is.character(schema) || is.list(schema)) || is.null(names(schema)) ||
+        anyNA(names(schema)) || any(!nzchar(names(schema))) || anyDuplicated(names(schema)) ||
+        !all(vapply(as.list(schema), function(x) is.character(x) && length(x) == 1L &&
+          !is.na(x) && x %in% roles, logical(1)))) {
+      stop(side, " schema must map input column names to join roles")
+    }
+    targets <- unname(unlist(schema, use.names = FALSE))
+    if (anyDuplicated(targets)) stop(side, " schema roles must be unique")
+    if (any(!names(schema) %in% names(input))) stop(side, " schema columns not found: ",
+      paste(setdiff(names(schema), names(input)), collapse = ", "))
+    mapping[targets] <- names(schema)
+  }
+  column_names <- sub("^#", "", tolower(names(input)))
+  for (role in intersect(names(aliases), names(mapping)[is.na(mapping)])) {
+    index <- match(aliases[[role]], column_names)
+    index <- index[!is.na(index)]
+    if (length(index)) mapping[role] <- names(input)[index[1L]]
+  }
+  locus <- NULL
+  if (!is.na(mapping["locus"]) || anyNA(mapping[c("seqnames", "start")])) {
+    locus <- .variant_locus_coordinates(input,
+      column = if (is.na(mapping["locus"])) NULL else mapping[["locus"]])
+  }
+  required <- c("seqnames", "start", if (by_alt) "ALT", if (by_transcript) "transcript")
+  missing <- required[is.na(mapping[required]) & !required %in% names(locus)]
+  if (length(missing)) stop(side, " missing required join columns: ", paste(missing, collapse = ", "))
+  field <- function(role) {
+    if (!is.na(mapping[role])) input[[mapping[[role]]]] else locus[[role]]
+  }
+  text <- function(x) {
+    if (is.list(x) || inherits(x, "List")) stop(side, " join keys must be scalar columns")
+    x <- as.character(x)
+    absent <- which(!is.na(x) & x %in% c("", "."))
+    if (length(absent)) x[absent] <- NA_character_
+    x
+  }
+  coordinate <- function(x, role) {
+    values <- if (is.numeric(x)) x else suppressWarnings(as.numeric(as.character(x)))
+    invalid <- (!is.na(x) & is.na(values)) | (!is.na(values) &
+      (!is.finite(values) | values < 1 | values > .Machine$integer.max | values != trunc(values)))
+    if (any(invalid)) stop(side, " ", role, " must contain positive integer coordinates or NA")
+    as.integer(values)
+  }
+  chromosome <- text(field("seqnames"))
+  unique_chr <- unique(chromosome)
+  chromosome <- gUtils::remap_seqlevels(unique_chr, style = "NCBI")[match(chromosome, unique_chr)]
+  start <- coordinate(field("start"), "start")
+  end <- field("end")
+  if (is.null(end)) {
+    ref <- field("REF")
+    end <- if (is.null(ref)) start else as.numeric(start) + pmax(1L, nchar(as.character(ref)), na.rm = TRUE) - 1L
+  }
+  end <- coordinate(end, "end")
+  if (any(end < start, na.rm = TRUE)) stop(side, " end must be at least start")
+  keys <- data.table::data.table(seqnames = chromosome, start = start, end = end)
+  if (by_alt) {
+    alt <- text(field("ALT"))
+    if ((is.null(schema) || !"ALT" %in% unlist(schema, use.names = FALSE)) &&
+        tolower(mapping[["ALT"]]) %in% c("tumor_seq_allele2", "tum_allele2", "tumor_allele2")) {
+      allele1 <- match(c("tumor_seq_allele1", "tum_allele1", "tumor_allele1"), column_names)
+      allele1 <- allele1[!is.na(allele1)]
+      ref <- field("REF")
+      if (length(allele1) && !is.null(ref)) {
+        alternative <- text(input[[allele1[1L]]])
+        use <- which(alt == ref & alternative != ref)
+        if (length(use)) alt[use] <- alternative[use]
+      }
+    }
+    data.table::set(keys, j = "ALT", value = alt)
+  }
+  if (by_transcript) data.table::set(keys, j = "transcript", value = text(field("transcript")))
+  list(table = keys, columns = unname(mapping[!is.na(mapping)]))
 }
