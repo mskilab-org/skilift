@@ -435,6 +435,13 @@ take precedence and nonconforming rows retain missing coordinates. If none confo
 or the schema does not map to `Variant_g`, ordinary inference remains active.
 Invalid numeric coordinates or reversed ranges still error. Both the direct creator
 and CLI pass the event schema into ingestion; class-icon/join schemas are separate.
+Fusion loci such as `chr22:23631808-chr9:133729451` support two or more ordered
+single-base breakpoints and remain one event. The first breakpoint supplies the
+scalar coordinates; `fusion_gene_coords` and the default `Genome_Location` retain
+all breakpoints as comma-separated, NCBI-style `chr:pos-pos` intervals. Breakpoints
+are not extended by REF length. Missing fusion labels use `gene`; missing type
+fields use `fusion`. Annotation joins require the full ordered breakpoint set,
+so a single-site annotation at the first breakpoint does not annotate the fusion.
 Numeric descriptors explicitly turn missing gnomAD `-1` values into null; raw
 frequencies can be retained separately. Existing catalog entries keep their display
 settings and need explicit migration. VAF units and absent depth/count annotations

@@ -49,6 +49,9 @@ by gOS, without oncotable annotation or driver filtering.
 Genome_Location and Variant_g are derived from coordinates and
 alleles when absent. Variant falls back to Variant_g when absent; type
 falls back to vartype. Supplied values are not reclassified or deduplicated.
+Multi-breakpoint loci retain one fusion record: fusion_gene_coords and the
+default Genome_Location contain all breakpoint intervals. Missing fusion_genes
+falls back to gene, and missing type/vartype to fusion.
 Rows lacking genomic coordinates (for example negative controls) are
 omitted with a warning because they are not genomic event records.
 }

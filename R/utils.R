@@ -1660,6 +1660,30 @@ load_segmentation_any <- function(seg_path) {
     stop("variants must be a file path, data.frame, data.table or GRanges.")
 }
 
+# Parse ordered breakpoint loci without turning a fusion into an interchromosomal range.
+.variant_fusion_coordinates <- function(values, detect_only = FALSE) {
+    point <- "[^[:space:]:,-]+:[0-9]+"
+    rows <- which(!is.na(values) & grepl(paste0("^", point, "(?:-", point, ")+$"), values, perl = TRUE))
+    if (detect_only) return(length(rows) > 0L)
+    if (!length(rows)) return(NULL)
+    points <- regmatches(values[rows], gregexpr(paste0(point, "(?:-|$)"), values[rows], perl = TRUE))
+    counts <- base::lengths(points)
+    points <- sub("-$", "", unlist(points, use.names = FALSE))
+    positions <- as.numeric(sub("^.*:", "", points))
+    if (any(!is.finite(positions) | positions < 1 | positions > .Machine$integer.max)) {
+        stop("Fusion breakpoints must contain positive, non-missing integer coordinates.")
+    }
+    positions <- as.integer(positions)
+    chromosomes <- gUtils::remap_seqlevels(sub(":[0-9]+$", "", points), style = "NCBI")
+    first <- cumsum(counts) - counts + 1L
+    intervals <- paste0(chromosomes, ":", positions, "-", positions)
+    coords <- vapply(seq_along(rows), function(i) {
+        paste(intervals[seq.int(first[i], length.out = counts[i])], collapse = ",")
+    }, character(1))
+    list(rows = rows, seqnames = chromosomes[first], start = positions[first],
+        end = positions[first], fusion_gene_coords = coords)
+}
+
 # Probe columns for locus-like values in the first up-to-3 rows.
 # Point loci span the reference allele; explicit ranges keep their supplied end.
 .variant_locus_coordinates <- function(variants, column = NULL, ref = NULL) {
@@ -1669,7 +1693,8 @@ load_segmentation_any <- function(seg_path) {
         candidates <- which(vapply(variants, function(values) {
             if (!is.atomic(values) || !is.null(dim(values))) return(FALSE)
             probe <- trimws(as.character(values[probe_rows]))
-            any(!is.na(probe) & grepl(locus_pattern, probe, perl = TRUE))
+            any(!is.na(probe) & grepl(locus_pattern, probe, perl = TRUE)) ||
+                .variant_fusion_coordinates(probe, detect_only = TRUE)
         }, logical(1)))
         if (length(candidates) > 1L) {
             stop("Ambiguous locus columns in first three rows: ", paste(names(variants)[candidates], collapse = ", "))
@@ -1691,7 +1716,14 @@ load_segmentation_any <- function(seg_path) {
         ref_length <- if (is.null(ref)) rep(1L, length(values)) else pmax(1L, nchar(as.character(ref)), na.rm = TRUE)
         finish[point_rows] <- position[point_rows] + ref_length[point_rows] - 1L
     }
-    list(seqnames = chromosome, start = position, end = finish)
+    out <- list(seqnames = chromosome, start = position, end = finish)
+    fusion <- .variant_fusion_coordinates(values)
+    if (!is.null(fusion)) {
+        for (field in c("seqnames", "start", "end")) out[[field]][fusion$rows] <- fusion[[field]]
+        out$fusion_gene_coords <- rep(NA_character_, length(values))
+        out$fusion_gene_coords[fusion$rows] <- fusion$fusion_gene_coords
+    }
+    out
 }
 
 # Infer nucleotide alleles from one unambiguous slash-delimited column.
@@ -1756,6 +1788,11 @@ load_segmentation_any <- function(seg_path) {
 #'   A unique matching column is parsed for all rows; explicit coordinate
 #'   columns take precedence. Non-locus rows (such as negative controls) are
 #'   retained with missing inferred coordinates. Ambiguous columns error.
+#'   Ordered fusion loci such as `chr22:23631808-chr9:133729451` (two or more
+#'   single-base breakpoints) remain one row. The first breakpoint supplies
+#'   seqnames/start/end; fusion_gene_coords contains every normalized breakpoint
+#'   as comma-separated chr:pos-pos intervals, in input order. REF does not extend
+#'   fusion breakpoints. Every breakpoint must be a positive integer coordinate.
 #'   Missing REF or ALT columns without a qualifying nucleotide pair are filled
 #'   with NA; coding and other non-nucleotide annotations are not used. Alleles
 #'   can be inferred when the first three rows of a unique column contain
@@ -1852,6 +1889,9 @@ read_any_variants <- function(variants, genome = "hg19", ..., schema = NULL) {
                 value <- switch(field, seqnames = values_seq, start = values_start, end = values_end)
                 inferred_fields <- c(inferred_fields, field)
                 data.table::set(dt, j = field, value = value)
+            }
+            if (!is.null(locus_coords$fusion_gene_coords)) {
+                data.table::set(dt, j = "fusion_gene_coords", value = locus_coords$fusion_gene_coords)
             }
         }
     }

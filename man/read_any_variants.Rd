@@ -46,6 +46,11 @@ all three coordinate fields, overriding existing coordinates. Nonmatching rows
 retain missing coordinates. If no values match, ordinary aliases and guessing apply.
 Invalid numeric coordinates or reversed ranges error rather than silently falling back.
 The source column remains unchanged. Point loci span REF; explicit ranges retain their end.
+Ordered fusion loci such as \code{chr22:23631808-chr9:133729451} (two or more
+single-base breakpoints) remain one row. The first breakpoint supplies
+seqnames/start/end; fusion_gene_coords contains every normalized breakpoint
+as comma-separated chr:pos-pos intervals, in input order. REF does not extend
+fusion breakpoints. Every breakpoint must be a positive integer coordinate.
 Missing REF or ALT columns are inferred from a unique column
 whose first three rows contain nucleotide pairs such as \code{G/T}; a
 \code{Genotype} column takes precedence. Slash-delimited values are split

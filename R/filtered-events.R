@@ -2340,6 +2340,9 @@ create_oncotable <- function(
 #' @details Genome_Location and Variant_g are derived from coordinates and
 #'   alleles when absent. Variant falls back to Variant_g when absent; type
 #'   falls back to vartype. Supplied values are not reclassified or deduplicated.
+#'   Multi-breakpoint loci retain one fusion record: fusion_gene_coords and the
+#'   default Genome_Location contain all breakpoint intervals. Missing fusion_genes
+#'   falls back to gene, and missing type/vartype to fusion.
 #'   Rows lacking genomic coordinates (for example negative controls) are
 #'   omitted with a warning because they are not genomic event records.
 #' @export
@@ -2407,11 +2410,21 @@ create_filtered_events_direct <- function(
   location <- rep(NA_character_, nrow(variants))
   located <- !is.na(variants$seqnames) & !is.na(variants$start) & !is.na(variants$end)
   location[located] <- paste0(variants$seqnames[located], ":", variants$start[located], "-", variants$end[located])
+  fusion_rows <- which(!absent(events$fusion_gene_coords))
+  if (length(fusion_rows)) {
+    location[fusion_rows] <- events$fusion_gene_coords[fusion_rows]
+    for (field in c("type", "vartype", "fusion_genes")) {
+      fill <- fusion_rows[absent(events[[field]][fusion_rows])]
+      if (length(fill)) data.table::set(events, i = fill, j = field,
+        value = if (field == "fusion_genes") events$gene[fill] else rep("fusion", length(fill)))
+    }
+  }
   fill <- which(absent(events$Genome_Location))
   if (length(fill)) data.table::set(events, i = fill, j = "Genome_Location", value = location[fill])
   allele_location <- rep(NA_character_, nrow(variants))
   alleles <- located & !absent(variants$REF) & !absent(variants$ALT)
   allele_location[alleles] <- paste0(location[alleles], " ", variants$REF[alleles], ">", variants$ALT[alleles])
+  allele_location[fusion_rows] <- location[fusion_rows]
   fill <- which(absent(events$Variant_g))
   if (length(fill)) data.table::set(events, i = fill, j = "Variant_g", value = allele_location[fill])
   genomic_rows <- which(!absent(events$Variant_g) & grepl("^[^:[:space:]]+:", events$Variant_g))
@@ -3482,6 +3495,8 @@ merge_oncokb_multiplicity <- function(
 #'   multiallelic ALT values, are literal: this is not MAF/VCF indel normalization
 #'   or reference-aware variant equivalence. All matches are retained, including
 #'   many-to-many matches; large duplicate groups can produce large outputs.
+#'   Fusion matches additionally require identical ordered breakpoint intervals,
+#'   including for overlap modes; a fusion cannot match a single-site variant.
 #' @export
 left_join_events <- function(
     left,
@@ -3531,6 +3546,13 @@ left_join_events <- function(
   right <- .read_variant_input(right)
   lkey <- .event_join_keys(left, left_schema, by_alt, by_transcript, "left")
   rkey <- .event_join_keys(right, right_schema, by_alt, by_transcript, "right")
+  if (!is.null(lkey$fusion) || !is.null(rkey$fusion)) {
+    for (key in list(lkey, rkey)) {
+      fusion <- key$fusion
+      if (is.null(fusion)) fusion <- rep("", nrow(key$table)) else fusion[is.na(fusion)] <- ""
+      data.table::set(key$table, j = "fusion_gene_coords", value = fusion)
+    }
+  }
   column_specs <- .event_columns(columns, names(right), rkey$columns)
   output_names <- vapply(column_specs, `[[`, character(1), "output")
   left_names <- names(left)
@@ -3675,5 +3697,7 @@ left_join_events <- function(
     data.table::set(keys, j = "ALT", value = alt)
   }
   if (by_transcript) data.table::set(keys, j = "transcript", value = text(field("transcript")))
-  list(table = keys, columns = unname(mapping[!is.na(mapping)]))
+  fusion <- if (!is.null(locus$fusion_gene_coords)) locus$fusion_gene_coords else input$fusion_gene_coords
+  list(table = keys, columns = c(unname(mapping[!is.na(mapping)]),
+    if (!is.null(fusion)) "fusion_gene_coords"), fusion = fusion)
 }

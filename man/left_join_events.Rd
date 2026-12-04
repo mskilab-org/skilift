@@ -65,6 +65,8 @@ names for matching only. Without end, REF length determines the interval
 multiallelic ALT values, are literal: this is not MAF/VCF indel normalization
 or reference-aware variant equivalence. All matches are retained, including
 many-to-many matches; large duplicate groups can produce large outputs.
+Fusion matches additionally require identical ordered breakpoint intervals,
+including for overlap modes; a fusion cannot match a single-site variant.
 }
 \examples{
 left <- data.table::data.table(chr = "chr1", pos = 10L, ALT = "T", tx = "ENST1")
