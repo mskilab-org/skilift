@@ -38,7 +38,14 @@ contained in the right; start or end require the corresponding boundary
 to match. Strand is ignored. ALT/transcript constraints apply to every type.}
 \item{columns}{Right columns to append. NULL selects all except recognized
 coordinate, allele and transcript columns. A character vector selects columns; a named vector or list maps
-input column names to output names, e.g. c(score = "annotation_score").}
+input column names to output names, e.g. c(score = "annotation_score").
+Object-valued entries are keyed by output field: list(AlphaMissense =
+list(viewType = "class-icon")). The output key selects a record in
+extdata/class-icon-rules.json. Optional mapping selects a different packaged
+key, a JSON file or an inline rule object; inputs overrides column names.
+Aggregate JSON files are indexed by the output key. Ordinary descriptors use column,
+optional viewType = "formatted-number", and missing tokens (converted to NA).
+No transformations run unless requested.}
 \item{suffix}{Two suffixes for colliding left/right output names.}
 }
 \value{

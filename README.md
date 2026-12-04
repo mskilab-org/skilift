@@ -330,8 +330,14 @@ Rscript R/lift_cli.R --source-dir . \
     "REF": "REF", "ALT": "ALT", "TRANSCRIPT": "transcript"
   },
   "columns": {
-    "clinvar_CLNSIG": "clinvar_significance",
-    "gnomad_211_af": "gnomad_af"
+    "AlphaMissense": {"viewType": "class-icon", "mapping": "AlphaMissense"},
+    "SIFT": {"viewType": "class-icon", "mapping": "SIFT"},
+    "Polyphen2_HVAR": {"viewType": "class-icon", "mapping": "Polyphen2_HVAR"},
+    "Clinvar": {"viewType": "class-icon", "mapping": "Clinvar"},
+    "echtvar_gnomad_211_af": {
+      "column": "gnomad_211_af", "viewType": "formatted-number", "missing": [-1]
+    },
+    "gnomad_211_af": "echtvar_gnomad_211_af_raw"
   }
 }
 ```
@@ -358,6 +364,72 @@ list(input = "second.vcf", schema = "second.json"))` to `lift_cli()`.
 `vcf_pos`/`vcf_ref`/`vcf_alt` MAF fields supply original VCF coordinates and alleles,
 including the reference span of deletions. Existing CSV annotations are not
 reclassified; archive transcript arrays and scores are not reinterpreted.
+
+#### Class-icon mapping files
+
+`columns` supports two forms together: `"source": "output"` copies a raw column;
+`"output": {...}` describes a derived field. Class-icon fields become nested JSON
+objects, not JSON strings. Unmatched, missing, unknown exact codes and inapplicable
+non-SNV rows emit `{}`. Joined raw fields remain available if selected separately.
+
+The generic annotation template is `inst/extdata/annotation-schema.json`:
+`system.file("extdata", "annotation-schema.json", package = "Skilift")`.
+It does not prescribe source-specific join keys; supply `schema`/`left_schema`
+when header inference is insufficient. Default source names can be changed with
+each column's `inputs` role-to-column overrides.
+
+All packaged rule records live in `inst/extdata/class-icon-rules.json`:
+`system.file("extdata", "class-icon-rules.json", package = "Skilift")`.
+This JSON object is keyed by `AlphaMissense`, `SIFT`, `Polyphen2_HVAR`, and
+`Clinvar`. A column such as `"SIFT": {"viewType":"class-icon"}` selects the
+`SIFT` record by its output key. Set `"mapping":"SIFT"` explicitly when the
+output field has a different name.
+
+Copy the aggregate file to customize it and set `mapping` to its path: the
+column's output key selects the record within that file. Single-rule files and
+inline rule objects are also accepted. CLI paths resolve relative to the schema
+file; direct R calls and inline CLI schemas use the working directory.
+
+For example, a custom mapping file can contain:
+
+```json
+{
+  "inputs": {"prediction": "custom_prediction", "confidence": "custom_score"},
+  "score": {"input": "confidence"},
+  "rules": [
+    {"when": [{"input": "prediction", "equals": ["P", "LP"]}],
+     "class": "pathogenic", "desc": "Predicted pathogenic"},
+    {"when": [{"input": "prediction", "regex": "^benign$", "ignore_case": true}],
+     "class": "benign", "desc": "Benign"}
+  ]
+}
+```
+
+Rules run in order; the first match wins. Conditions within `when` are ANDed.
+`equals` is case-sensitive exact matching; `regex` uses Perl regexes and optionally
+`ignore_case`. `negate: true` reverses a condition for non-NA values. A condition
+`{"input":"prediction","missing":true,"values":[".","UNKNOWN","MISSING"]}`
+matches NA and the supplied tokens. A rule with `missing: true` emits `{}` instead
+of a class/description. Other rules must specify `class` (`pathogenic`, `benign`,
+or `na`) and `desc`. Unmatched rows emit `{}` without a fallback classification.
+`require_snv: true` requires single nucleotide `ref` and `alt` input roles.
+
+Omit `score` to omit the JSON member; use `{"input":"role"}` for a numeric source
+or `{"value":-1}` for an explicit constant. NA scores become JSON null; invalid
+numeric strings error. Templates retain AlphaMissense scores, omit SIFT/Polyphen
+scores, and preserve Clinvar's legacy `-1` sentinel (not a probability). Clinvar's
+ordered regex rules retain the older parser's cancer gating and ONC `pathogenic`
+matching; this is a configurable rendering policy, not new clinical interpretation.
+Scores are not corrected, clamped or selected from transcript arrays.
+
+New catalog entries use `transcript` and `echtvar_gnomad_211_af` as data indices,
+with `AlphaMissense`, `SIFT`, `Polyphen2_HVAR`, and `Clinvar` as class-icon objects.
+Use `"Transcript":"transcript"` in the event mapping for CSV transcript columns.
+Numeric descriptors explicitly turn missing gnomAD `-1` values into null; raw
+frequencies can be retained separately. Existing catalog entries keep their display
+settings and need explicit migration. VAF units and absent depth/count annotations
+are not inferred or changed by these mappings.
+
 
 
 Identity columns default to schema fields mapped to `sample`/`patient`, or literal

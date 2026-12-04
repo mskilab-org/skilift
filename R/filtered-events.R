@@ -1899,316 +1899,27 @@ is_oncotable_echtvar_annotated = function(ot) {
   return(has_echtvar_fields)
 }
 
-annotation_template = list(
-  list(
-    title = "OncoKB", ## String
-    code = -1, ## enum -1..10
-    score = -1, ## float32
-    display = "VUS"
-  )
-)
-
-## Shared "missing" sentinel for per-variant annotation fields
-## (AlphaMissense, SIFT, Polyphen2_HVAR, Clinvar, and any future field
-## built the same way). Centralizing this here means every field treats
-## missingness identically: a missing row serializes as an empty object
-## ({}) rather than an explicit string like "Missing" or "Not in Clinvar".
-## Real annotations (e.g. "Ambiguous", "Conflicting pathogenicity",
-## "Not Cancer Related") are NOT missing and must not be listed here.
-MISSING_PRED_TOKENS = c("MISSING", ".", "UNKNOWN")
-MISSING_DESCS = c("Missing", "Not in Clinvar")
-
-#' @title emit_annotation_field
-#' @description
-#' Build the `tlst`-shaped list-column used by `parse_echtvar_oncotable()`
-#' for a single per-variant annotation field (e.g. AlphaMissense, SIFT,
-#' Polyphen2_HVAR, Clinvar). Rows flagged by `is_missing_row` are emitted
-#' as an empty list (which downstream serializes to `{}`); all other rows
-#' are emitted as a populated list of their `dt` columns.
-#'
-#' @param dt data.table with an `IX` row index and the field's columns
-#'   (e.g. class/score/desc), optionally including helper columns to drop
-#'   via `drop_cols` (these are not part of the emitted annotation object).
-#' @param is_missing_row logical vector, one entry per row of `dt`,
-#'   TRUE where the row should be treated as missing (-> `{}`).
-#' @param drop_cols character vector of helper column names to exclude
-#'   from the emitted object (e.g. "is_snv").
-emit_annotation_field = function(dt, is_missing_row, drop_cols = character(0)) {
-  dt = Skilift::copy(dt)
-  dt[, IX := seq_len(.N)]
-  dt[, IS_MISSING := is_missing_row]
-  emit_cols = setdiff(names(dt), c("IX", "IS_MISSING", drop_cols))
-  tlst = dt[,
-    {
-      main = function() {
-        if (IS_MISSING) return(list(dt = list(list())))
-        out = .SD[, emit_cols, with = FALSE]
-        return(list(dt = list(list(as.list(out)))))
-      }
-      main()
-    },
-    by = IX
-  ]
-  return(tlst)
-}
-
+#' Format echtvar annotations using the packaged class-icon mappings.
 parse_echtvar_oncotable = function(ot) {
   if (!Skilift:::is_oncotable_echtvar_annotated(ot)) return(ot)
-  ## data.table::fcase(
-  ##   grepl("benign", ot$clinvar_ONC
-  ##   ot$clinvar_ONC %in% c("Oncogenic", "Likely_oncogenic")
-
-  is_benign_onc_clinvar = grepl("benign", ot$clinvar_ONC, ignore.case = TRUE)
-  is_pathogenic_onc_clinvar = grepl("pathogenic", ot$clinvar_ONC, ignore.case = TRUE)
-  is_missing = (
-      ot$clinvar_ONC %in% MISSING_PRED_TOKENS
-      & ot$clinvar_CLNDN %in% MISSING_PRED_TOKENS
-  )
-  is_cancer_related = grepl(
-    glue::glue(
-      '(',
-      glue::glue(
-        'cancer',
-        'carcinoma',
-        'sarcoma',
-        'melanoma',
-        'leukemia',
-        'lymphoma',
-        'neoplasm',
-        'tumor',
-        'adenoma',
-        'myeloma',
-        'blastoma',
-        'glioma',
-        .sep = '|'
-      ),
-      ")"
-    ),
-    ot$clinvar_CLNDN,
-    ignore.case = TRUE
-  )
-  patho = tolower(ot$clinvar_CLNSIG)
-  is_conflicting = grepl("conflicting", patho)
-  is_pathogenic = grepl("pathogenic", patho) & !is_conflicting
-  is_benign = grepl("benign", patho)
-  selection_string = data.table::fcase(
-    is_benign_onc_clinvar, "Benign (Onc)",
-    is_pathogenic_onc_clinvar, "Oncogenic",
-    is_missing, "Not in Clinvar",
-    !is_cancer_related, "Not Cancer Related",
-    is_conflicting, "Conflicting pathogenicity",
-    is_benign, "Benign",
-    is_pathogenic, "Pathogenic",
-    default = NA_character_
-  )
-  code = data.table::fcase(
-    selection_string == "Benign (Onc)", "benign",
-    selection_string == "Oncogenic", "pathogenic",
-    selection_string == "Not in Clinvar", "na",
-    selection_string == "Not Cancer Related", "na",
-    selection_string == "Conflicting pathogenicity", "na",
-    selection_string == "Benign", "benign",
-    selection_string == "Pathogenic", "pathogenic",
-    default = "na"
-  )
-
-  template_clinvar = Skilift::copy(annotation_template)
-
-
-
-  is_missing_clinvar = (
-    is_missing
-    | selection_string %in% MISSING_DESCS
-    | is.na(selection_string)
-  )
-
-  clinvar_dt = data.table(
-    # title = "Clinvar",
-    class = code,
-    score = -1,
-    desc = selection_string
-  )
-  tlst_clinvar = emit_annotation_field(clinvar_dt, is_missing_clinvar)
-
-  ncref = nchar(ot$vcf_ref)
-  ncalt = nchar(ot$vcf_alt)
-
-  vtype = data.table::fcase(
-    ncref == 1 & ncalt == 1, "SNV",
-    ncref > 1 & ncalt == 1, "DEL",
-    ncref == 1 & ncalt > 1, "INS",
-    ncref == ncalt, "MNP",
-    default = "OTHER"
-  )
-
-  is_snv = vtype == "SNV"
-
-  am_pred = c(
-    "LP" = "Likely Pathogenic",
-    "P" = "Pathogenic",
-    "B" = "Benign",
-    "LB" = "Likely Benign",
-    "A" = "Ambiguous",
-    setNames(rep("Missing", length(MISSING_PRED_TOKENS)), MISSING_PRED_TOKENS)
-  )[ot$dbNSFP_AlphaMissense_pred]
-
-  code = data.table::fcase(
-    !vtype == "SNV", "na",
-    am_pred %in% c("Pathogenic", "Likely Pathogenic"), "pathogenic",
-    am_pred %in% c("Benign", "Likely Benign"), "benign",
-    default = "na"
-  )
-  
-  is_missing_am = (
-    !is_snv
-    | am_pred %in% MISSING_DESCS
-    | is.na(am_pred)
-  )
-
-  am_dt = data.table(
-    # title = "AlphaMissense",
-    class = code,
-    score = ot$dbNSFP_AlphaMissense_score,
-    desc = am_pred
-  )
-
-  tlst_am = emit_annotation_field(am_dt, is_missing_am)
-
-  ## SIFT
-  sift_pred = c(
-    "T" = "Tolerated",
-    "D" = "Damaging",
-    setNames(rep("Missing", length(MISSING_PRED_TOKENS)), MISSING_PRED_TOKENS)
-  )[ot$dbNSFP_SIFT_pred]
-
-  code = data.table::fcase(
-    !vtype == "SNV", "na",
-    grepl("damaging", sift_pred, ignore.case = TRUE), "pathogenic",
-    sift_pred == "Tolerated", "benign",
-    default = "na"
-  )
-  
-  is_missing_sift = (
-    !is_snv
-    | sift_pred %in% MISSING_DESCS
-    | is.na(sift_pred)
-  )
-
-  sift_dt = data.table(
-    # title = "SIFT",
-    class = code,
-    score = ot$dbNSFP_SIFT_score,
-    desc = sift_pred
-  )
-
-  tlst_sift = emit_annotation_field(sift_dt, is_missing_sift)
-
-  ## Polyphen2
-  pphen_pred = c(
-    "B" = "Benign",
-    "D" = "Damaging",
-    "P" = "Likely Damaging",
-    setNames(rep("Missing", length(MISSING_PRED_TOKENS)), MISSING_PRED_TOKENS)
-  )[ot$dbNSFP_Polyphen2_HVAR_pred]
-
-  code = data.table::fcase(
-    !vtype == "SNV", "na",
-    grepl("damaging", pphen_pred, ignore.case = TRUE), "pathogenic",
-    pphen_pred == "Benign", "benign",
-    default = "na"
-  )
-  
-  is_missing_pphen = (
-    !is_snv
-    | pphen_pred %in% MISSING_DESCS
-    | is.na(pphen_pred)
-  )
-
-  pphen_dt = data.table(
-    # title = "Polyphen2 HVAR",
-    class = code,
-    score = ot$dbNSFP_Polyphen2_HVAR_score,
-    desc = pphen_pred
-  )
-
-  tlst_pphen = emit_annotation_field(pphen_dt, is_missing_pphen)
-
-
-  tlst_mg = Reduce(
-    f = function(x,y) {
-      merge(x,y, by = "IX")
-    },
-    list(
-      tlst_clinvar,
-      tlst_am,
-      tlst_sift,
-      tlst_pphen
-    )
-  )
-  nms = names(tlst_mg)
-  rename_ix = seq(from = 2L, to = NROW(nms), by = 1L)
-  nms[
-    rename_ix
-  ] = c("clinvar", "am", "sift", "pphen")
-  names(tlst_mg) = nms
-
-  ## tlst_final = tlst_mg[,
-  ## {
-  ##   ENV = environment()
-  ##   main = function() {
-  ##     force(.SD)
-  ##     lst_of_lst = base::mget(
-  ##       c(
-  ##         "clinvar",
-  ##         "am",
-  ##         "sift",
-  ##         "pphen"
-  ##       ),
-  ##       envir = ENV
-  ##     )
-  ##     lst_of_lst = unname(lst_of_lst)
-  ##     out_lst = do.call(c, unlist(lst_of_lst, recursive = FALSE))
-  ##     return(list(out_lst = list(out_lst)))
-  ##   }
-  ##   main()
-  ## },  by = IX ]
-
-  rename = c(
-      "am" = "AlphaMissense",
-      "sift" = "SIFT",
-      "pphen" = "Polyphen2_HVAR",
-      "clinvar" = "Clinvar"
-  )
-
-  ## ot[["echtvar_fields"]] = tlst_final$out_lst
-
-
-  for (j in seq_len(NROW(rename))) {
-      nm_map = rename[j]
-      ## valx = unlist(tlst_mg[[names(nm_map)]], recursive = FALSE)
-      valx = tlst_mg[[names(nm_map)]]
-      df = mclapply(
-        X = valx, 
-        FUN = function(x) {
-          nr = NROW(x)
-          if (nr > 0) {
-            z = data.frame(x, stringsAsFactors = FALSE)
-            ## class(z) = "data.frame"
-            ## attr(z, "row.names") = base::.set_row_names(nr)
-            return(jsonlite::unbox(z))
-          }
-          return(NULL)
-        }
-      )
-      ot[[nm_map]] = df
+  for (name in c("AlphaMissense", "SIFT", "Polyphen2_HVAR", "Clinvar")) {
+    mapping <- .class_icon_mapping(name)
+    mapping$columns <- NULL
+    class(mapping) <- "list"
+    if (isTRUE(mapping$require_snv)) {
+      mapping$inputs$ref <- "vcf_ref"
+      mapping$inputs$alt <- "vcf_alt"
+    }
+    # Older oncotables may not carry SIFT/Polyphen scores; preserve that absence.
+    score_column <- switch(name, SIFT = "dbNSFP_SIFT_score",
+      Polyphen2_HVAR = "dbNSFP_Polyphen2_HVAR_score", NULL)
+    if (!is.null(score_column) && score_column %in% names(ot)) {
+      mapping$inputs$score <- score_column
+      mapping$score <- list(input = "score")
+    }
+    ot[[name]] <- .class_icon_values(ot, .class_icon_mapping(mapping))
   }
-
-
-
-  is_space_in_nms = any(grepl(" ", names(ot)))
-  if (is_space_in_nms) stop("wtf")
-  
-  return(ot)
+  ot
 }
 
 
@@ -3789,6 +3500,13 @@ merge_oncokb_multiplicity <- function(
 #' @param columns Right columns to append. NULL selects all except recognized
 #'   coordinate, allele and transcript columns. A character vector selects columns; a named vector or list maps
 #'   input column names to output names, e.g. c(score = "annotation_score").
+#'   Object-valued entries are keyed by output field: list(AlphaMissense =
+#'   list(viewType = "class-icon")). The output key selects a record in
+#'   extdata/class-icon-rules.json. Optional mapping selects a different packaged
+#'   key, a JSON file or an inline rule object; inputs overrides column names.
+#'   Aggregate JSON files are indexed by the output key.
+#'   Ordinary descriptors use column, optional viewType = "formatted-number",
+#'   and missing tokens (converted to NA). No transformations run unless requested.
 #' @param suffix Two suffixes for colliding left/right output names.
 #' @return A data.table in left-row order, with multiple matches expanded in
 #'   right-row order and missing annotations for unmatched rows. Missing, empty
@@ -3848,22 +3566,8 @@ left_join_events <- function(
   right <- .read_variant_input(right)
   lkey <- .event_join_keys(left, left_schema, by_alt, by_transcript, "left")
   rkey <- .event_join_keys(right, right_schema, by_alt, by_transcript, "right")
-  if (is.null(columns)) {
-    selected <- setdiff(names(right), rkey$columns)
-    output_names <- selected
-  } else {
-    if (!(is.character(columns) || is.list(columns)) ||
-        !all(vapply(as.list(columns), function(x) is.character(x) &&
-          length(x) == 1L && !is.na(x) && nzchar(x), logical(1)))) {
-      stop("columns must select column names or map input columns to output names")
-    }
-    output_names <- unname(unlist(columns, use.names = FALSE))
-    selected <- if (is.null(names(columns))) output_names else names(columns)
-    if (anyNA(selected) || any(!nzchar(selected)) || anyDuplicated(selected) ||
-        anyDuplicated(output_names)) stop("columns must have unique non-empty input and output names")
-    if (any(!selected %in% names(right))) stop("Right columns not found: ",
-      paste(setdiff(selected, names(right)), collapse = ", "))
-  }
+  column_specs <- .event_columns(columns, names(right), rkey$columns)
+  output_names <- vapply(column_specs, `[[`, character(1), "output")
   left_names <- names(left)
   common <- intersect(left_names, output_names)
   left_names[left_names %in% common] <- paste0(left_names[left_names %in% common], suffix[1L])
@@ -3920,8 +3624,8 @@ left_join_events <- function(
     allow.cartesian = TRUE]
   result <- left[rows$left_id]
   data.table::setnames(result, left_names)
-  for (j in seq_along(selected)) {
-    data.table::set(result, j = output_names[j], value = right[[selected[j]]][rows$right_id])
+  for (j in seq_along(column_specs)) {
+    data.table::set(result, j = output_names[j], value = .event_column_values(right, rows$right_id, column_specs[[j]]))
   }
   result
 }

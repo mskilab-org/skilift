@@ -53,7 +53,9 @@ may contain \code{\{sample\}}. Descriptors contain schema (right column to role)
 left_schema, columns (input column to output JSON field), sample_column,
 by_alt, by_transcript and type. A flat column-to-role mapping is accepted.
 Column names refer to read_any_variants() output. ALT/transcript matching
-defaults to TRUE. Sources join in order; selected fields are retained in JSON.}
+defaults to TRUE. Sources join in order; selected fields are retained in JSON.
+columns also accepts output-keyed class-icon and numeric descriptors from
+left_join_events(). Mapping paths resolve relative to the schema file.}
 }
 \value{Invisibly, a data.table of metadata in cohort order.}
 \description{Lift direct variants sample by sample}
@@ -69,7 +71,8 @@ Shared annotation files are read once and selected by sample_column; when
 omitted, Tumor_Sample_Barcode or sample is recognized. Without a sample column,
 the file is a site database. sample_pattern also applies to annotation sample
 identifiers. Joins use original VCF coordinates when vcf_pos, vcf_ref and
-vcf_alt are present. Annotation values and transcript arrays are not reinterpreted.
+vcf_alt are present. Class-icon formatting runs only when requested in columns;
+raw annotation values and transcript arrays are not reinterpreted.
 The CLI accepts repeated adjacent --input PATH --schema JSON pairs;
 --event-schema supplies the direct-input event field mapping.
 }

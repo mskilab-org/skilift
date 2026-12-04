@@ -1,0 +1,12 @@
+{
+  "columns": {
+    "AlphaMissense": {"viewType": "class-icon"},
+    "SIFT": {"viewType": "class-icon"},
+    "Polyphen2_HVAR": {"viewType": "class-icon"},
+    "Clinvar": {"viewType": "class-icon"},
+    "echtvar_gnomad_211_af": {
+      "column": "gnomad_211_af", "viewType": "formatted-number", "missing": [-1]
+    },
+    "gnomad_211_af": "echtvar_gnomad_211_af_raw"
+  }
+}

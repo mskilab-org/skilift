@@ -33,6 +33,8 @@
 #'   Column names refer to read_any_variants() output. A flat column-to-role
 #'   mapping is accepted. ALT/transcript matching default to TRUE. Joins run in
 #'   source order; selected fields are exported without another event mapping.
+#'   columns also accepts output-keyed class-icon and numeric descriptors from
+#'   left_join_events(). Mapping-file paths resolve relative to the schema file.
 #' @details When both identity columns are present, both must match. Patient-only
 #'   inputs select the same MRN's variants for each associated TM number. An input
 #'   without identity columns is accepted only for a single-sample cohort.
@@ -237,7 +239,9 @@ lift_cli <- function(cohort, direct_input, output_data_dir, mc.cores = 1L,
     return(NULL)
   }
   scalar <- function(x) is.character(x) && length(x) == 1L && !is.na(x) && nzchar(x)
+  base_dir <- NULL
   if (scalar(config) && is.null(names(config))) {
+    if (file.exists(path.expand(config))) base_dir <- dirname(normalizePath(path.expand(config)))
     config <- jsonlite::fromJSON(config, simplifyVector = FALSE)
   }
   if (is.null(config)) config <- list()
@@ -261,7 +265,6 @@ lift_cli <- function(cohort, direct_input, output_data_dir, mc.cores = 1L,
   }
   config$schema <- mapping(config$schema, "schema")
   config$left_schema <- mapping(config$left_schema, "left_schema")
-  config$columns <- mapping(config$columns, "columns")
   for (flag in c("by_alt", "by_transcript")) {
     if (is.null(config[[flag]])) config[[flag]] <- TRUE
     if (!is.logical(config[[flag]]) || length(config[[flag]]) != 1L || is.na(config[[flag]])) {
@@ -303,8 +306,7 @@ lift_cli <- function(cohort, direct_input, output_data_dir, mc.cores = 1L,
       selected <- setdiff(names(table), c(keys$columns, sample_column))
       columns <- stats::setNames(selected, selected)
     }
-    missing <- setdiff(names(columns), names(table))
-    if (length(missing)) stop(kind, " annotation columns not found: ", paste(missing, collapse = ", "))
+    columns <- .event_columns(columns, names(table), base_dir = base_dir)
     if (!length(columns)) stop(kind, " has no selected annotation columns")
     list(table = table, sample_column = sample_column, columns = columns)
   }
