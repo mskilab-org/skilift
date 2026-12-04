@@ -27,7 +27,7 @@
     {
       "id": "transcriptid",
       "title": "Transcript ID",
-      "dataIndex": "transcript",
+      "dataIndex": "transcript_id",
       "viewType": "string-basic",
       "width": 100
     },

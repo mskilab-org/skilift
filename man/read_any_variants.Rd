@@ -4,7 +4,7 @@
 \alias{read_any_variants}
 \title{Read variants from common file formats}
 \usage{
-read_any_variants(variants, genome = "hg19", ...)
+read_any_variants(variants, genome = "hg19", ..., schema = NULL)
 }
 \arguments{
 \item{variants}{A local file path, data.frame, data.table or GRanges.
@@ -14,6 +14,9 @@ are also supported. Text formats are detected from their headers.}
 \item{genome}{Reference genome passed to the VCF reader (default hg19).}
 
 \item{...}{Additional arguments to gGnome's VCF reader, such as geno.}
+\item{schema}{Event input-to-output mapping, JSON file/inline object or gOS
+descriptors. The source mapped to Variant_g is tried explicitly as a locus
+before coordinate aliases or guessing. Other mappings do not rename reader columns.}
 }
 \value{
 A data.table with the six standard columns first, followed by
@@ -37,6 +40,12 @@ Common coordinate and allele column aliases are recognized,
   A unique matching column is parsed for all rows; explicit coordinate
   columns take precedence. Non-locus rows (such as negative controls) are
   retained with missing inferred coordinates. Ambiguous columns error.
+An explicit Variant_g source is scanned across all rows, bypassing the three-row
+probe. If any values match chromosome:position or chromosome:start-end, it supplies
+all three coordinate fields, overriding existing coordinates. Nonmatching rows
+retain missing coordinates. If no values match, ordinary aliases and guessing apply.
+Invalid numeric coordinates or reversed ranges error rather than silently falling back.
+The source column remains unchanged. Point loci span REF; explicit ranges retain their end.
 Missing REF or ALT columns are inferred from a unique column
 whose first three rows contain nucleotide pairs such as \code{G/T}; a
 \code{Genotype} column takes precedence. Slash-delimited values are split

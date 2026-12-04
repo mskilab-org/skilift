@@ -152,16 +152,17 @@ test_that("class-icon mapping JSON paths are resolved relative to CLI schema and
   jsonlite::write_json(descriptor, descriptor_path, auto_unbox = TRUE)
   suppressWarnings(lift_cli_main(c("--cohort", cohort_path, "--direct-input", variants_path,
     "--output-data-prefix", data_dir, "--cohort-name", "trial", "--event-schema",
-    '{"Transcript":"transcript"}', "--datasets-json", catalog_path,
+    '{"Transcript":"transcript_id"}', "--datasets-json", catalog_path,
     "--input", right_path, "--schema", descriptor_path)))
   events <- jsonlite::fromJSON(file.path(data_dir, "trial", "S1", "filtered.events.json"), simplifyVector = FALSE)
   expect_identical(events[[1]]$AlphaMissense$class, "pathogenic")
+  expect_identical(events[[1]]$transcript_id, "TX1")
   expect_identical(events[[1]]$`gnomAD AF`, NULL)
   expect_identical(events[[1]]$raw_prediction, "LP")
   expect_equal(events[[2]]$`gnomAD AF`, .125)
   catalog <- jsonlite::fromJSON(catalog_path, simplifyVector = FALSE)
   expect_identical(vapply(catalog[[1]]$optionalFilteredEventsColumns, `[[`, character(1), "dataIndex"),
-    c("transcript", "AlphaMissense", "SIFT", "Polyphen2_HVAR", "Clinvar", "echtvar_gnomad_211_af"))
+    c("transcript_id", "AlphaMissense", "SIFT", "Polyphen2_HVAR", "Clinvar", "echtvar_gnomad_211_af"))
 })
 
 test_that("invalid class-icon rule schemas, regexes, inputs, and output collisions fail", {

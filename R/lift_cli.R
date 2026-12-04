@@ -100,30 +100,14 @@ lift_cli <- function(cohort, direct_input, output_data_dir, mc.cores = 1L,
   metadata_columns <- intersect(metadata_columns, names(cohort))
 
   # Parse once before forking; workers inherit the table via copy-on-write.
-  variants <- read_any_variants(direct_input)
+  schema <- .event_schema_mapping(schema)
+  variants <- read_any_variants(direct_input, schema = schema)
   located <- !is.na(variants$seqnames) & !is.na(variants$start) & !is.na(variants$end)
   if (any(!located)) {
     warning("Omitting ", sum(!located), " rows without genomic coordinates", call. = FALSE)
     variants <- variants[located]
   }
-  if (scalar_name(schema) && is.null(names(schema))) {
-    schema <- jsonlite::fromJSON(schema, simplifyVector = FALSE)
-  }
-  schema_sources <- function(field) {
-    if (is.list(schema) && length(schema) && all(vapply(schema,
-        function(x) is.list(x) && all(c("id", "title", "dataIndex") %in% names(x)), logical(1)))) {
-      targets <- names(schema)
-      if (is.null(targets)) targets <- rep("", length(schema))
-      sources <- vapply(schema, function(x) x$dataIndex, character(1))
-      unnamed <- is.na(targets) | !nzchar(targets)
-      targets[unnamed] <- sources[unnamed]
-      return(sources[targets == field])
-    }
-    if (is.character(schema) || is.list(schema)) {
-      return(names(schema)[vapply(as.list(schema), function(x) identical(x, field), logical(1))])
-    }
-    character()
-  }
+  schema_sources <- function(field) names(schema)[schema == field]
   resolve_column <- function(column, field) {
     if (is.null(column)) {
       mapped <- schema_sources(field)

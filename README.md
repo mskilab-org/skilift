@@ -291,7 +291,7 @@ The direct CLI accepts precomputed annotations; it does not run either annotator
 ```sh
 Rscript R/lift_cli.R --source-dir . \
   --cohort cohort.tsv --direct-input variants.csv \
-  --sample-column Sample --event-schema events.json \
+  --sample-column Sample --event-schema myeloseqer.filtered-events.schema.json \
   --input oncokb.genomic.maf --schema oncokb.json \
   --input 'annotations/{sample}/annotated.vcf' --schema echtvar.json \
   --output-data-prefix output --cohort-name Annotated
@@ -422,9 +422,19 @@ ordered regex rules retain the older parser's cancer gating and ONC `pathogenic`
 matching; this is a configurable rendering policy, not new clinical interpretation.
 Scores are not corrected, clamped or selected from transcript arrays.
 
-New catalog entries use `transcript` and `echtvar_gnomad_211_af` as data indices,
+New catalog entries use `transcript_id` and `echtvar_gnomad_211_af` as data indices,
 with `AlphaMissense`, `SIFT`, `Polyphen2_HVAR`, and `Clinvar` as class-icon objects.
-Use `"Transcript":"transcript"` in the event mapping for CSV transcript columns.
+Use the original `myeloseqer.filtered-events.schema.json` for CSV event fields;
+annotation schemas supplement that contract rather than replace it.
+The event-schema target `Variant_g` is also a coordinate-source keyword at ingestion:
+`"Locus":"Variant_g"` directs `read_any_variants(..., schema = schema)` to parse
+`Locus` before aliases or guessing, without renaming or modifying the source field.
+It recognizes `chr:position` and `chr:start-end`, scans all rows of the named source,
+and uses REF length for point-locus ends. If any rows conform, their coordinates
+take precedence and nonconforming rows retain missing coordinates. If none conform,
+or the schema does not map to `Variant_g`, ordinary inference remains active.
+Invalid numeric coordinates or reversed ranges still error. Both the direct creator
+and CLI pass the event schema into ingestion; class-icon/join schemas are separate.
 Numeric descriptors explicitly turn missing gnomAD `-1` values into null; raw
 frequencies can be retained separately. Existing catalog entries keep their display
 settings and need explicit migration. VAF units and absent depth/count annotations

@@ -2361,43 +2361,8 @@ create_filtered_events_direct <- function(
     stop("return_table must be TRUE or FALSE")
   }
 
-  mapping <- character()
-  if (!is.null(schema)) {
-    if (scalar_name(schema) && is.null(names(schema)) &&
-        (file.exists(path.expand(schema)) || grepl("^\\s*[\\[{]", schema) ||
-         grepl("\\.json$", schema, ignore.case = TRUE))) {
-      schema <- jsonlite::fromJSON(schema, simplifyVector = FALSE)
-      if (!is.list(schema) || (length(schema) > 0L && is.null(names(schema)))) {
-        stop("JSON schema must be an object mapping input columns to output field names")
-      }
-      if (!length(schema)) schema <- stats::setNames(character(), character())
-    }
-    descriptors <- is.list(schema) && length(schema) > 0L && all(vapply(schema,
-      function(x) is.list(x) && all(c("id", "title", "dataIndex") %in% names(x)), logical(1)))
-    if (descriptors) {
-      sources <- vapply(schema, function(x) {
-        if (!scalar_name(x$dataIndex)) stop("Schema dataIndex must be a single input column name")
-        x$dataIndex
-      }, character(1))
-      targets <- names(schema)
-      if (is.null(targets)) targets <- rep("", length(schema))
-      unnamed <- is.na(targets) | !nzchar(targets)
-      targets[unnamed] <- sources[unnamed]
-      mapping <- stats::setNames(gsub("[[:space:]]+", "_", targets), sources)
-    } else {
-      if (!(is.character(schema) || is.list(schema)) || is.null(names(schema)) ||
-          !all(vapply(as.list(schema), scalar_name, logical(1)))) {
-        stop("schema must be a named input-to-JSON mapping or a gOS descriptor list")
-      }
-      mapping <- stats::setNames(vapply(as.list(schema), identity, character(1)), names(schema))
-    }
-    if (anyNA(names(mapping)) || any(!nzchar(names(mapping))) ||
-        anyDuplicated(names(mapping)) || anyDuplicated(unname(mapping))) {
-      stop("Schema input and output field names must be non-empty and unique")
-    }
-  }
-
-  variants <- read_any_variants(direct_input)
+  mapping <- .event_schema_mapping(schema)
+  variants <- read_any_variants(direct_input, schema = mapping)
   annotation_fields <- character()
   if (!is.null(annotations)) {
     original_fields <- data.table::copy(names(variants))

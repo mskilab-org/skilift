@@ -254,7 +254,7 @@ test_that("named CLI outputs register only their cohort and preserve catalog set
     c("location", "gene", "transcriptid", "variant", "role", "type", "effect", "tier",
       "altCounts", "refCounts", "vaf", "alphamissense", "sift", "polyphen2", "clinvar", "gnomad_af"))
   expect_identical(vapply(catalog[[2]]$optionalFilteredEventsColumns, `[[`, character(1), "dataIndex"),
-    c("transcript", "AlphaMissense", "SIFT", "Polyphen2_HVAR", "Clinvar", "echtvar_gnomad_211_af"))
+    c("transcript_id", "AlphaMissense", "SIFT", "Polyphen2_HVAR", "Clinvar", "echtvar_gnomad_211_af"))
   expect_identical(catalog[[2]]$optionalFilteredEventsColumns[[6]]$rendererProps$format, ".2%")
   expect_identical(jsonlite::fromJSON(file.path(directory, catalog[[2]]$datafilesPath))$pair, "A")
   catalog[[2]]$title <- "Custom title"

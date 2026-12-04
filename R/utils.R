@@ -1740,6 +1740,13 @@ load_segmentation_any <- function(seg_path) {
 #'   are also supported. Text formats are detected from their headers.
 #' @param genome Reference genome passed to the VCF reader (default hg19).
 #' @param ... Additional arguments to gGnome's VCF reader, such as geno.
+#' @param schema Event input-to-output mapping, JSON file/inline object or gOS
+#'   descriptors. The source mapped to Variant_g is tried explicitly as a locus
+#'   before coordinate aliases or guessing. Other mappings do not rename reader columns.
+#'   The mapped source is scanned across all rows. If any locus values conform,
+#'   they override existing coordinates; nonconforming rows retain missing coordinates.
+#'   If none conform, ordinary aliases and guessing apply. Invalid numeric ranges
+#'   still error. Source fields are preserved, and point loci span the REF allele.
 #' @details Common coordinate and allele column aliases are recognized,
 #'   including MAF's Chromosome, Start_Position, End_Position,
 #'   Reference_Allele and Tumor_Seq_Allele2. Tumor_Seq_Allele1 is used when
@@ -1768,12 +1775,17 @@ load_segmentation_any <- function(seg_path) {
 #' @return A data.table with the six standard columns first, followed by
 #'   remaining input columns. REF and ALT are character vectors.
 #' @export
-read_any_variants <- function(variants, genome = "hg19", ...) {
+read_any_variants <- function(variants, genome = "hg19", ..., schema = NULL) {
     owned <- !data.table::is.data.table(variants)
     dt <- .read_variant_input(variants, genome = genome, ...)
     if (!owned) dt <- data.table::copy(dt)
     data.table::setalloccol(dt)
     if (anyDuplicated(names(dt))) stop("Variant column names must be unique.")
+    event_mapping <- .event_schema_mapping(schema)
+    locus_source <- names(event_mapping)[event_mapping == "Variant_g"]
+    if (length(locus_source) && !locus_source %in% names(dt)) {
+        stop("Schema input columns not found: ", locus_source)
+    }
 
     allele_text <- function(x) {
         if (inherits(x, "List")) x <- as.list(x)
@@ -1823,15 +1835,20 @@ read_any_variants <- function(variants, genome = "hg19", ...) {
     }
     inferred_missing <- rep(FALSE, nrow(dt))
     inferred_fields <- character()
-    if (!all(c("seqnames", "start") %in% names(dt))) {
-        locus_coords <- .variant_locus_coordinates(dt, ref = dt$REF)
+    locus_coords <- if (length(locus_source)) {
+        .variant_locus_coordinates(dt, column = locus_source, ref = dt$REF)
+    } else NULL
+    explicit_locus <- !is.null(locus_coords) && (nrow(dt) == 0L || any(!is.na(locus_coords$start)))
+    if (explicit_locus || !all(c("seqnames", "start") %in% names(dt))) {
+        if (!explicit_locus) locus_coords <- .variant_locus_coordinates(dt, ref = dt$REF)
         if (!is.null(locus_coords)) {
             values_seq <- locus_coords$seqnames
             values_start <- locus_coords$start
             values_end <- locus_coords$end
             matches <- !is.na(values_seq) & !is.na(values_start)
             inferred_missing <- !matches
-            for (field in setdiff(c("seqnames", "start", "end"), names(dt))) {
+            coordinate_fields <- if (explicit_locus) c("seqnames", "start", "end") else setdiff(c("seqnames", "start", "end"), names(dt))
+            for (field in coordinate_fields) {
                 value <- switch(field, seqnames = values_seq, start = values_start, end = values_end)
                 inferred_fields <- c(inferred_fields, field)
                 data.table::set(dt, j = field, value = value)
@@ -1855,7 +1872,7 @@ read_any_variants <- function(variants, genome = "hg19", ...) {
         as.integer(value)
     }
     data.table::set(dt, j = "start", value = coordinate(dt$start, "start"))
-    if (has_vcf_trio || !"end" %in% names(dt)) {
+    if ((has_vcf_trio && !explicit_locus) || !"end" %in% names(dt)) {
         data.table::set(dt, j = "end", value = as.numeric(dt$start) + pmax(1L, nchar(dt$REF), na.rm = TRUE) - 1L)
     }
     data.table::set(dt, j = "end", value = coordinate(dt$end, "end"))
