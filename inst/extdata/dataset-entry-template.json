@@ -62,7 +62,7 @@
     {
       "id": "gnomad_af",
       "title": "gnomAD_AF",
-      "dataIndex": "gnomad_211_af",
+      "dataIndex": "echtvar_gnomad_211_af",
       "viewType": "formatted-number",
       "rendererProps": {"format": ".2%"},
       "type": "numeric",

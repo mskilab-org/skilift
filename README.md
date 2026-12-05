@@ -50,7 +50,7 @@ Rscript R/lift_cli.R \
   --mc-cores 4 \
   --sample-column Sample \
   --sample-pattern '^TM[0-9]+-[0-9]+-[0-9]+' \
-  --schema myeloseqer.filtered-events.schema.json \
+  --event-schema myeloseqer.filtered-events.schema.json \
   --datasets-json /gpfs/data/molecpathlab-research/external/content/datasets.json
 ```
 
@@ -63,9 +63,9 @@ $ column -t -s $'\t' /gpfs/home/hadik01/projects/Clinical_NYU/myeloseqer/cohort.
 
 #Required      #Required   #Optional             #Optional
 sample         patient     primary_site          dna_ir_id
-TM26-317-0838  <mrn1>      Peripheral blood      TM26-317-0838-B26-9441
-TM26-317-0861  <mrn2>      Peripheral blood      TM26-317-0861-B26-9442
-TM26-317-1042  <mrn3>      Peripheral blood      TM26-317-1042-B26-9443
+tm_id1         <mrn1>      Peripheral blood      tm_id1_dna_id1
+tm_id2         <mrn2>      Peripheral blood      tm_id2_dna_id2
+tm_id3         <mrn3>      Peripheral blood      tm_id3_dna_id3
 ```
 
 Additionally the `myeloseqer.filtered-events.schema.json` contains the
@@ -93,10 +93,10 @@ should directly populate the `filtered.events.json`.
 ```
 
 For example: the above CLI command outputs the below filtered.events.json
-for sample `TM26-317-0861` based on the provided arguments, and
+for sample `tm1` based on the provided arguments, and
 populates the relevant fields.
 
-`/gpfs/data/molecpathlab-research/external/myeloseqer-oncomine-gos/26-MGMQ178-direct/TM26-317-0861/filtered.events.json`
+`/gpfs/data/molecpathlab-research/external/myeloseqer-oncomine-gos/26-MGMQ178-direct/TM26-***-0861/filtered.events.json`
 **Note the below json example has comments, which are only for
 explanation purposes! Comments in the input json files are not
 supported by gOS!**
@@ -148,7 +148,7 @@ supported by gOS!**
     // Derived from `Locus` column from input csv
     "end": 43815009,
     // `Sample` column from input csv
-    "sample": "TM26-317-0861",
+    "sample": "TM26-***-0861",
     // `Coding` column from input csv
     "variant_c": "c.1544G>T",
     // `Transcript` column from input csv
@@ -287,6 +287,171 @@ Without it, the script uses the installed Skilift package, which must provide
 `read_any_variants()` and the two creator functions. Use `--help` for options.
 In R, use `lift_cli(cohort, direct_input,
 output_data_dir, mc.cores = 4, sample_column = "TM", patient_column = "MRN")`.
+
+### Join existing OncoKB and echtvar annotations
+
+The direct CLI accepts precomputed annotations; it does not run either annotator:
+
+```sh
+Rscript R/lift_cli.R --source-dir . \
+  --cohort cohort.tsv --direct-input variants.csv \
+  --sample-column Sample --event-schema myeloseqer.filtered-events.schema.json \
+  --input oncokb.genomic.maf --schema oncokb.json \
+  --input 'annotations/{sample}/annotated.vcf' --schema echtvar.json \
+  --output-data-prefix output --cohort-name Annotated
+```
+
+`oncokb.json` (input columns → join roles and output fields):
+
+```json
+{
+  "sample_column": "Tumor_Sample_Barcode",
+  "left_schema": {
+    "seqnames": "seqnames", "start": "start", "end": "end",
+    "REF": "REF", "ALT": "ALT", "Transcript": "transcript"
+  },
+  "schema": {
+    "seqnames": "seqnames", "start": "start", "end": "end",
+    "vcf_ref": "REF", "vcf_alt": "ALT", "Transcript_ID": "transcript"
+  },
+  "columns": {
+    "VARIANT_SUMMARY": "variant_summary",
+    "MUTATION_EFFECT_DESCRIPTION": "effect_description"
+  }
+}
+```
+
+`echtvar.json`:
+
+```json
+{
+  "left_schema": {
+    "seqnames": "seqnames", "start": "start", "end": "end",
+    "REF": "REF", "ALT": "ALT", "Transcript": "transcript"
+  },
+  "schema": {
+    "seqnames": "seqnames", "start": "start", "end": "end",
+    "REF": "REF", "ALT": "ALT", "TRANSCRIPT": "transcript"
+  },
+  "columns": {
+    "AlphaMissense": {"viewType": "class-icon", "mapping": "AlphaMissense"},
+    "SIFT": {"viewType": "class-icon", "mapping": "SIFT"},
+    "Polyphen2_HVAR": {"viewType": "class-icon", "mapping": "Polyphen2_HVAR"},
+    "Clinvar": {"viewType": "class-icon", "mapping": "Clinvar"},
+    "echtvar_gnomad_211_af": {
+      "column": "gnomad_211_af", "viewType": "formatted-number", "missing": [-1]
+    },
+    "gnomad_211_af": "echtvar_gnomad_211_af_raw"
+  }
+}
+```
+
+Schemas accept JSON paths or inline JSON; the R API also accepts named lists.
+`columns` selections appear in event JSON without repeating them in `events.json`.
+Repeat `--input PATH --schema JSON` pairs in the required join order; they must
+stay adjacent. `--event-schema` maps direct-input fields. Omit `columns` to
+include non-key annotation columns unchanged; specify it to select and rename
+fields. Omit join mappings to guess common headers.
+ALT/transcript equality defaults on; set `by_transcript` or `by_alt` to `false`
+explicitly when a source lacks the key. `type` defaults to `equal`; ranged modes
+are those of `left_join_events()`.
+
+Shared MAFs are parsed once and subset by sample before joining. `{sample}` paths
+use the exact cohort sample ID. Shared VCFs without a sample column are site
+databases; use per-sample paths or `sample_column` for sample-specific payloads.
+The optional `sample_pattern` also applies to annotation sample columns.
+In R, pass `annotations = list(list(input = "first.maf", schema = "first.json"),
+list(input = "second.vcf", schema = "second.json"))` to `lift_cli()`.
+
+`read_any_variants()` recognizes nucleotide pairs such as `G/T` and `CAA/C` in
+`Genotype`; numeric `0/1` calls are not REF/ALT strings. Complete
+`vcf_pos`/`vcf_ref`/`vcf_alt` MAF fields supply original VCF coordinates and alleles,
+including the reference span of deletions. Existing CSV annotations are not
+reclassified; archive transcript arrays and scores are not reinterpreted.
+
+#### Class-icon mapping files
+
+`columns` supports two forms together: `"source": "output"` copies a raw column;
+`"output": {...}` describes a derived field. Class-icon fields become nested JSON
+objects, not JSON strings. Unmatched, missing, unknown exact codes and inapplicable
+non-SNV rows emit `{}`. Joined raw fields remain available if selected separately.
+
+The generic annotation template is `inst/extdata/annotation-schema.json`:
+`system.file("extdata", "annotation-schema.json", package = "Skilift")`.
+It does not prescribe source-specific join keys; supply `schema`/`left_schema`
+when header inference is insufficient. Default source names can be changed with
+each column's `inputs` role-to-column overrides.
+
+All packaged rule records live in `inst/extdata/class-icon-rules.json`:
+`system.file("extdata", "class-icon-rules.json", package = "Skilift")`.
+This JSON object is keyed by `AlphaMissense`, `SIFT`, `Polyphen2_HVAR`, and
+`Clinvar`. A column such as `"SIFT": {"viewType":"class-icon"}` selects the
+`SIFT` record by its output key. Set `"mapping":"SIFT"` explicitly when the
+output field has a different name.
+
+Copy the aggregate file to customize it and set `mapping` to its path: the
+column's output key selects the record within that file. Single-rule files and
+inline rule objects are also accepted. CLI paths resolve relative to the schema
+file; direct R calls and inline CLI schemas use the working directory.
+
+For example, a custom mapping file can contain:
+
+```json
+{
+  "inputs": {"prediction": "custom_prediction", "confidence": "custom_score"},
+  "score": {"input": "confidence"},
+  "rules": [
+    {"when": [{"input": "prediction", "equals": ["P", "LP"]}],
+     "class": "pathogenic", "desc": "Predicted pathogenic"},
+    {"when": [{"input": "prediction", "regex": "^benign$", "ignore_case": true}],
+     "class": "benign", "desc": "Benign"}
+  ]
+}
+```
+
+Rules run in order; the first match wins. Conditions within `when` are ANDed.
+`equals` is case-sensitive exact matching; `regex` uses Perl regexes and optionally
+`ignore_case`. `negate: true` reverses a condition for non-NA values. A condition
+`{"input":"prediction","missing":true,"values":[".","UNKNOWN","MISSING"]}`
+matches NA and the supplied tokens. A rule with `missing: true` emits `{}` instead
+of a class/description. Other rules must specify `class` (`pathogenic`, `benign`,
+or `na`) and `desc`. Unmatched rows emit `{}` without a fallback classification.
+`require_snv: true` requires single nucleotide `ref` and `alt` input roles.
+
+Omit `score` to omit the JSON member; use `{"input":"role"}` for a numeric source
+or `{"value":-1}` for an explicit constant. NA scores become JSON null; invalid
+numeric strings error. Templates retain AlphaMissense scores, omit SIFT/Polyphen
+scores, and preserve Clinvar's legacy `-1` sentinel (not a probability). Clinvar's
+ordered regex rules retain the older parser's cancer gating and ONC `pathogenic`
+matching; this is a configurable rendering policy, not new clinical interpretation.
+Scores are not corrected, clamped or selected from transcript arrays.
+
+New catalog entries use `transcript_id` and `echtvar_gnomad_211_af` as data indices,
+with `AlphaMissense`, `SIFT`, `Polyphen2_HVAR`, and `Clinvar` as class-icon objects.
+Use the original `myeloseqer.filtered-events.schema.json` for CSV event fields;
+annotation schemas supplement that contract rather than replace it.
+The event-schema target `Variant_g` is also a coordinate-source keyword at ingestion:
+`"Locus":"Variant_g"` directs `read_any_variants(..., schema = schema)` to parse
+`Locus` before aliases or guessing, without renaming or modifying the source field.
+It recognizes `chr:position` and `chr:start-end`, scans all rows of the named source,
+and uses REF length for point-locus ends. If any rows conform, their coordinates
+take precedence and nonconforming rows retain missing coordinates. If none conform,
+or the schema does not map to `Variant_g`, ordinary inference remains active.
+Invalid numeric coordinates or reversed ranges still error. Both the direct creator
+and CLI pass the event schema into ingestion; class-icon/join schemas are separate.
+Fusion loci such as `chr22:23631808-chr9:133729451` support two or more ordered
+single-base breakpoints and remain one event. The first breakpoint supplies the
+scalar coordinates; `fusion_gene_coords` and the default `Genome_Location` retain
+all breakpoints as comma-separated, NCBI-style `chr:pos-pos` intervals. Breakpoints
+are not extended by REF length. Missing fusion labels use `gene`; missing type
+fields use `fusion`. Annotation joins require the full ordered breakpoint set,
+so a single-site annotation at the first breakpoint does not annotate the fusion.
+Numeric descriptors explicitly turn missing gnomAD `-1` values into null; raw
+frequencies can be retained separately. Existing catalog entries keep their display
+settings and need explicit migration. VAF units and absent depth/count annotations
+are not inferred or changed by these mappings.
+
+
 
 Identity columns default to schema fields mapped to `sample`/`patient`, or literal
 columns with those names. When both exist, both must match the cohort row.

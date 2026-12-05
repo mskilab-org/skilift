@@ -1,0 +1,44 @@
+{
+  "AlphaMissense": {
+    "inputs": {"pred": "dbNSFP_AlphaMissense_pred", "ref": "REF", "alt": "ALT", "score": "dbNSFP_AlphaMissense_score"},
+    "require_snv": true,
+    "score": {"input": "score"},
+    "rules": [
+      {"when": [{"input": "pred", "equals": ["LP"]}], "class": "pathogenic", "desc": "Likely Pathogenic"},
+      {"when": [{"input": "pred", "equals": ["P"]}], "class": "pathogenic", "desc": "Pathogenic"},
+      {"when": [{"input": "pred", "equals": ["B"]}], "class": "benign", "desc": "Benign"},
+      {"when": [{"input": "pred", "equals": ["LB"]}], "class": "benign", "desc": "Likely Benign"},
+      {"when": [{"input": "pred", "equals": ["A"]}], "class": "na", "desc": "Ambiguous"}
+    ]
+  },
+  "SIFT": {
+    "inputs": {"pred": "dbNSFP_SIFT_pred", "ref": "REF", "alt": "ALT"},
+    "require_snv": true,
+    "rules": [
+      {"when": [{"input": "pred", "equals": ["T"]}], "class": "benign", "desc": "Tolerated"},
+      {"when": [{"input": "pred", "equals": ["D"]}], "class": "pathogenic", "desc": "Damaging"}
+    ]
+  },
+  "Polyphen2_HVAR": {
+    "inputs": {"pred": "dbNSFP_Polyphen2_HVAR_pred", "ref": "REF", "alt": "ALT"},
+    "require_snv": true,
+    "rules": [
+      {"when": [{"input": "pred", "equals": ["B"]}], "class": "benign", "desc": "Benign"},
+      {"when": [{"input": "pred", "equals": ["D"]}], "class": "pathogenic", "desc": "Damaging"},
+      {"when": [{"input": "pred", "equals": ["P"]}], "class": "pathogenic", "desc": "Likely Damaging"}
+    ]
+  },
+  "Clinvar": {
+    "inputs": {"onc": "clinvar_ONC", "disease": "clinvar_CLNDN", "sig": "clinvar_CLNSIG"},
+    "score": {"value": -1},
+    "rules": [
+      {"when": [{"input": "onc", "regex": "benign", "ignore_case": true}], "class": "benign", "desc": "Benign (Onc)"},
+      {"when": [{"input": "onc", "regex": "pathogenic", "ignore_case": true}], "class": "pathogenic", "desc": "Oncogenic"},
+      {"when": [{"input": "onc", "missing": true, "values": ["MISSING", ".", "UNKNOWN"]}, {"input": "disease", "missing": true, "values": ["MISSING", ".", "UNKNOWN"]}], "missing": true},
+      {"when": [{"input": "disease", "regex": "(cancer|carcinoma|sarcoma|melanoma|leukemia|lymphoma|neoplasm|tumor|adenoma|myeloma|blastoma|glioma)", "ignore_case": true, "negate": true}], "class": "na", "desc": "Not Cancer Related"},
+      {"when": [{"input": "sig", "regex": "conflicting", "ignore_case": true}], "class": "na", "desc": "Conflicting pathogenicity"},
+      {"when": [{"input": "sig", "regex": "benign", "ignore_case": true}], "class": "benign", "desc": "Benign"},
+      {"when": [{"input": "sig", "regex": "pathogenic", "ignore_case": true}, {"input": "sig", "regex": "conflicting", "ignore_case": true, "negate": true}], "class": "pathogenic", "desc": "Pathogenic"}
+    ]
+  }
+}

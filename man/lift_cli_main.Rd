@@ -26,3 +26,7 @@ partial writes. Serialized contents are flushed, truncated, and verified.}
 \details{New catalog entries use the installed extdata/dataset-entry-template.json.
 Only id, title, dataPath, and datafilesPath are populated dynamically; existing
 entries retain their display settings.}
+\details{Annotation sources are supplied as repeated adjacent --input PATH
+--schema JSON pairs, processed in order. --event-schema maps direct-input
+columns to event JSON fields. Annotation schemas accept file paths or inline
+JSON descriptors; see lift_cli for descriptor fields.}

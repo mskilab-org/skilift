@@ -10,7 +10,8 @@ create_filtered_events_direct(
   schema = NULL,
   out_file = NULL,
   return_table = FALSE,
-  pair = NULL
+  pair = NULL,
+  annotations = NULL
 )
 }
 \arguments{
@@ -31,6 +32,10 @@ are omitted, except fields already named as standard gOS event fields.}
 \item{return_table}{Return the data.table instead of JSON (default FALSE).}
 \item{pair}{Optional sample identifier for all records. Mutually exclusive
 with sample_column. Otherwise an existing sample field is retained.}
+\item{annotations}{Optional right input or named annotation-source descriptors
+accepted by left_join_events(). Joins run before JSON field projection;
+added annotation columns are retained automatically, and schema may rename
+them. Source descriptors can disable ALT/transcript matching when absent.}
 }
 \value{
 A jsonlite JSON string, or a data.table when return_table is TRUE.
@@ -44,6 +49,9 @@ by gOS, without oncotable annotation or driver filtering.
 Genome_Location and Variant_g are derived from coordinates and
 alleles when absent. Variant falls back to Variant_g when absent; type
 falls back to vartype. Supplied values are not reclassified or deduplicated.
+Multi-breakpoint loci retain one fusion record: fusion_gene_coords and the
+default Genome_Location contain all breakpoint intervals. Missing fusion_genes
+falls back to gene, and missing type/vartype to fusion.
 Rows lacking genomic coordinates (for example negative controls) are
 omitted with a warning because they are not genomic event records.
 }

@@ -160,3 +160,79 @@ test_that("locus ambiguity and invalid inferred ranges error; explicit coordinat
     expect_error(read_any_variants(data.frame(locus = "chr1:0")), "integer coordinates")
     expect_error(read_any_variants(data.frame(locus = "chr1:2147483648")), "integer coordinates")
 })
+
+test_that("nucleotide allele pairs infer REF and ALT with explicit columns taking precedence", {
+    input <- data.frame(chr = c("1", "2", "3", "4"), pos = 10:13,
+        Genotype = c("G/T", "c/aa", ".", "0/1"), stringsAsFactors = FALSE)
+    result <- read_any_variants(input)
+    expect_identical(result$REF, c("G", "C", NA_character_, NA_character_))
+    expect_identical(result$ALT, c("T", "AA", NA_character_, NA_character_))
+    expect_identical(result$end, c(10L, 11L, 12L, 13L))
+
+    explicit <- transform(input, REF = c("A", NA, "C", "T"), ALT = c("C", NA, "G", "A"))
+    result <- read_any_variants(explicit)
+    expect_identical(result$REF, explicit$REF)
+    expect_identical(result$ALT, explicit$ALT)
+    expect_error(read_any_variants(data.frame(chr = "1", pos = 1,
+        first = "G/T", second = "A/C")), "Ambiguous genotype allele columns")
+})
+
+test_that("unique allele-pair guessing supports indels and invalid later values safely", {
+    input <- data.frame(chr = c("1", "1", "1"), pos = 10:12,
+        nucleotide_pair = c("Caa/C", "A/G", "1/0"), stringsAsFactors = FALSE)
+    result <- read_any_variants(input)
+    expect_identical(result$REF, c("CAA", "A", NA_character_))
+    expect_identical(result$ALT, c("C", "G", NA_character_))
+    expect_identical(result$end, c(12L, 11L, 12L))
+
+    unsupported <- data.frame(chr = "1", pos = 1:2, Genotype = c("0|1", "1/2"))
+    result <- read_any_variants(unsupported)
+    expect_true(all(is.na(result$REF)))
+    expect_true(all(is.na(result$ALT)))
+})
+
+test_that("point loci use inferred REF span while explicit ranges remain intact", {
+    input <- data.frame(locus = c("chr1:10", "negative control", "chr2:20-22"),
+        Genotype = c("CAA/C", NA, "A/T"), stringsAsFactors = FALSE)
+    result <- read_any_variants(input)
+    expect_identical(result$start, c(10L, NA_integer_, 20L))
+    expect_identical(result$end, c(12L, NA_integer_, 22L))
+    expect_identical(result$REF, c("CAA", NA_character_, "A"))
+    expect_identical(result$ALT, c("C", NA_character_, "T"))
+})
+
+test_that("complete original VCF columns normalize idempotently without losing MAF columns", {
+    input <- data.table::data.table(Chromosome = c("chr1", "chr2"),
+        Start_Position = c(900L, 901L), End_Position = c(900L, 901L),
+        Reference_Allele = c("A", "A"), Tumor_Seq_Allele2 = c("T", "T"),
+        vcf_pos = c(10L, 20L), vcf_ref = c("ACTT", "G"), vcf_alt = c("A", "T"),
+        Hugo_Symbol = c("GENE1", "GENE2"))
+    result <- read_any_variants(input)
+    expect_identical(result$start, c(10L, 20L))
+    expect_identical(result$end, c(13L, 20L))
+    expect_identical(result$REF, c("ACTT", "G"))
+    expect_identical(result$ALT, c("A", "T"))
+    expect_identical(result$vcf_ref, input$vcf_ref)
+    expect_identical(result$vcf_alt, input$vcf_alt)
+    expect_identical(result$Start_Position, input$Start_Position)
+    expect_identical(result$Reference_Allele, input$Reference_Allele)
+    expect_equal(read_any_variants(result), result)
+})
+
+test_that("descriptive OncoKB MAF fields parse quoted tabs, newlines, quotes and Unicode", {
+    path <- tempfile(fileext = ".maf")
+    on.exit(unlink(path))
+    summary <- "A quoted \"variant\"\twith detail\nand a café"
+    description <- "Effect: \"likely\" pathogenic\twith newline\nand β"
+    row <- paste0("1\t10\t10\tA\tA\tG\t001\t\"",
+        gsub("\"", "\"\"", summary, fixed = TRUE), "\"\t\"",
+        gsub("\"", "\"\"", description, fixed = TRUE), "\"")
+    writeLines(c("#version 2.4", paste("Chromosome", "Start_Position", "End_Position",
+        "Reference_Allele", "Tumor_Seq_Allele1", "Tumor_Seq_Allele2", "Tumor_Sample_Barcode",
+        "VARIANT_SUMMARY", "MUTATION_EFFECT_DESCRIPTION", sep = "\t"), row), path,
+        useBytes = TRUE)
+    result <- read_any_variants(path)
+    expect_identical(result$VARIANT_SUMMARY, summary)
+    expect_identical(result$MUTATION_EFFECT_DESCRIPTION, description)
+    expect_identical(result$Tumor_Sample_Barcode, "001")
+})

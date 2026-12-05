@@ -1899,316 +1899,27 @@ is_oncotable_echtvar_annotated = function(ot) {
   return(has_echtvar_fields)
 }
 
-annotation_template = list(
-  list(
-    title = "OncoKB", ## String
-    code = -1, ## enum -1..10
-    score = -1, ## float32
-    display = "VUS"
-  )
-)
-
-## Shared "missing" sentinel for per-variant annotation fields
-## (AlphaMissense, SIFT, Polyphen2_HVAR, Clinvar, and any future field
-## built the same way). Centralizing this here means every field treats
-## missingness identically: a missing row serializes as an empty object
-## ({}) rather than an explicit string like "Missing" or "Not in Clinvar".
-## Real annotations (e.g. "Ambiguous", "Conflicting pathogenicity",
-## "Not Cancer Related") are NOT missing and must not be listed here.
-MISSING_PRED_TOKENS = c("MISSING", ".", "UNKNOWN")
-MISSING_DESCS = c("Missing", "Not in Clinvar")
-
-#' @title emit_annotation_field
-#' @description
-#' Build the `tlst`-shaped list-column used by `parse_echtvar_oncotable()`
-#' for a single per-variant annotation field (e.g. AlphaMissense, SIFT,
-#' Polyphen2_HVAR, Clinvar). Rows flagged by `is_missing_row` are emitted
-#' as an empty list (which downstream serializes to `{}`); all other rows
-#' are emitted as a populated list of their `dt` columns.
-#'
-#' @param dt data.table with an `IX` row index and the field's columns
-#'   (e.g. class/score/desc), optionally including helper columns to drop
-#'   via `drop_cols` (these are not part of the emitted annotation object).
-#' @param is_missing_row logical vector, one entry per row of `dt`,
-#'   TRUE where the row should be treated as missing (-> `{}`).
-#' @param drop_cols character vector of helper column names to exclude
-#'   from the emitted object (e.g. "is_snv").
-emit_annotation_field = function(dt, is_missing_row, drop_cols = character(0)) {
-  dt = Skilift::copy(dt)
-  dt[, IX := seq_len(.N)]
-  dt[, IS_MISSING := is_missing_row]
-  emit_cols = setdiff(names(dt), c("IX", "IS_MISSING", drop_cols))
-  tlst = dt[,
-    {
-      main = function() {
-        if (IS_MISSING) return(list(dt = list(list())))
-        out = .SD[, emit_cols, with = FALSE]
-        return(list(dt = list(list(as.list(out)))))
-      }
-      main()
-    },
-    by = IX
-  ]
-  return(tlst)
-}
-
+#' Format echtvar annotations using the packaged class-icon mappings.
 parse_echtvar_oncotable = function(ot) {
   if (!Skilift:::is_oncotable_echtvar_annotated(ot)) return(ot)
-  ## data.table::fcase(
-  ##   grepl("benign", ot$clinvar_ONC
-  ##   ot$clinvar_ONC %in% c("Oncogenic", "Likely_oncogenic")
-
-  is_benign_onc_clinvar = grepl("benign", ot$clinvar_ONC, ignore.case = TRUE)
-  is_pathogenic_onc_clinvar = grepl("pathogenic", ot$clinvar_ONC, ignore.case = TRUE)
-  is_missing = (
-      ot$clinvar_ONC %in% MISSING_PRED_TOKENS
-      & ot$clinvar_CLNDN %in% MISSING_PRED_TOKENS
-  )
-  is_cancer_related = grepl(
-    glue::glue(
-      '(',
-      glue::glue(
-        'cancer',
-        'carcinoma',
-        'sarcoma',
-        'melanoma',
-        'leukemia',
-        'lymphoma',
-        'neoplasm',
-        'tumor',
-        'adenoma',
-        'myeloma',
-        'blastoma',
-        'glioma',
-        .sep = '|'
-      ),
-      ")"
-    ),
-    ot$clinvar_CLNDN,
-    ignore.case = TRUE
-  )
-  patho = tolower(ot$clinvar_CLNSIG)
-  is_conflicting = grepl("conflicting", patho)
-  is_pathogenic = grepl("pathogenic", patho) & !is_conflicting
-  is_benign = grepl("benign", patho)
-  selection_string = data.table::fcase(
-    is_benign_onc_clinvar, "Benign (Onc)",
-    is_pathogenic_onc_clinvar, "Oncogenic",
-    is_missing, "Not in Clinvar",
-    !is_cancer_related, "Not Cancer Related",
-    is_conflicting, "Conflicting pathogenicity",
-    is_benign, "Benign",
-    is_pathogenic, "Pathogenic",
-    default = NA_character_
-  )
-  code = data.table::fcase(
-    selection_string == "Benign (Onc)", "benign",
-    selection_string == "Oncogenic", "pathogenic",
-    selection_string == "Not in Clinvar", "na",
-    selection_string == "Not Cancer Related", "na",
-    selection_string == "Conflicting pathogenicity", "na",
-    selection_string == "Benign", "benign",
-    selection_string == "Pathogenic", "pathogenic",
-    default = "na"
-  )
-
-  template_clinvar = Skilift::copy(annotation_template)
-
-
-
-  is_missing_clinvar = (
-    is_missing
-    | selection_string %in% MISSING_DESCS
-    | is.na(selection_string)
-  )
-
-  clinvar_dt = data.table(
-    # title = "Clinvar",
-    class = code,
-    score = -1,
-    desc = selection_string
-  )
-  tlst_clinvar = emit_annotation_field(clinvar_dt, is_missing_clinvar)
-
-  ncref = nchar(ot$vcf_ref)
-  ncalt = nchar(ot$vcf_alt)
-
-  vtype = data.table::fcase(
-    ncref == 1 & ncalt == 1, "SNV",
-    ncref > 1 & ncalt == 1, "DEL",
-    ncref == 1 & ncalt > 1, "INS",
-    ncref == ncalt, "MNP",
-    default = "OTHER"
-  )
-
-  is_snv = vtype == "SNV"
-
-  am_pred = c(
-    "LP" = "Likely Pathogenic",
-    "P" = "Pathogenic",
-    "B" = "Benign",
-    "LB" = "Likely Benign",
-    "A" = "Ambiguous",
-    setNames(rep("Missing", length(MISSING_PRED_TOKENS)), MISSING_PRED_TOKENS)
-  )[ot$dbNSFP_AlphaMissense_pred]
-
-  code = data.table::fcase(
-    !vtype == "SNV", "na",
-    am_pred %in% c("Pathogenic", "Likely Pathogenic"), "pathogenic",
-    am_pred %in% c("Benign", "Likely Benign"), "benign",
-    default = "na"
-  )
-  
-  is_missing_am = (
-    !is_snv
-    | am_pred %in% MISSING_DESCS
-    | is.na(am_pred)
-  )
-
-  am_dt = data.table(
-    # title = "AlphaMissense",
-    class = code,
-    score = ot$dbNSFP_AlphaMissense_score,
-    desc = am_pred
-  )
-
-  tlst_am = emit_annotation_field(am_dt, is_missing_am)
-
-  ## SIFT
-  sift_pred = c(
-    "T" = "Tolerated",
-    "D" = "Damaging",
-    setNames(rep("Missing", length(MISSING_PRED_TOKENS)), MISSING_PRED_TOKENS)
-  )[ot$dbNSFP_SIFT_pred]
-
-  code = data.table::fcase(
-    !vtype == "SNV", "na",
-    grepl("damaging", sift_pred, ignore.case = TRUE), "pathogenic",
-    sift_pred == "Tolerated", "benign",
-    default = "na"
-  )
-  
-  is_missing_sift = (
-    !is_snv
-    | sift_pred %in% MISSING_DESCS
-    | is.na(sift_pred)
-  )
-
-  sift_dt = data.table(
-    # title = "SIFT",
-    class = code,
-    score = ot$dbNSFP_SIFT_score,
-    desc = sift_pred
-  )
-
-  tlst_sift = emit_annotation_field(sift_dt, is_missing_sift)
-
-  ## Polyphen2
-  pphen_pred = c(
-    "B" = "Benign",
-    "D" = "Damaging",
-    "P" = "Likely Damaging",
-    setNames(rep("Missing", length(MISSING_PRED_TOKENS)), MISSING_PRED_TOKENS)
-  )[ot$dbNSFP_Polyphen2_HVAR_pred]
-
-  code = data.table::fcase(
-    !vtype == "SNV", "na",
-    grepl("damaging", pphen_pred, ignore.case = TRUE), "pathogenic",
-    pphen_pred == "Benign", "benign",
-    default = "na"
-  )
-  
-  is_missing_pphen = (
-    !is_snv
-    | pphen_pred %in% MISSING_DESCS
-    | is.na(pphen_pred)
-  )
-
-  pphen_dt = data.table(
-    # title = "Polyphen2 HVAR",
-    class = code,
-    score = ot$dbNSFP_Polyphen2_HVAR_score,
-    desc = pphen_pred
-  )
-
-  tlst_pphen = emit_annotation_field(pphen_dt, is_missing_pphen)
-
-
-  tlst_mg = Reduce(
-    f = function(x,y) {
-      merge(x,y, by = "IX")
-    },
-    list(
-      tlst_clinvar,
-      tlst_am,
-      tlst_sift,
-      tlst_pphen
-    )
-  )
-  nms = names(tlst_mg)
-  rename_ix = seq(from = 2L, to = NROW(nms), by = 1L)
-  nms[
-    rename_ix
-  ] = c("clinvar", "am", "sift", "pphen")
-  names(tlst_mg) = nms
-
-  ## tlst_final = tlst_mg[,
-  ## {
-  ##   ENV = environment()
-  ##   main = function() {
-  ##     force(.SD)
-  ##     lst_of_lst = base::mget(
-  ##       c(
-  ##         "clinvar",
-  ##         "am",
-  ##         "sift",
-  ##         "pphen"
-  ##       ),
-  ##       envir = ENV
-  ##     )
-  ##     lst_of_lst = unname(lst_of_lst)
-  ##     out_lst = do.call(c, unlist(lst_of_lst, recursive = FALSE))
-  ##     return(list(out_lst = list(out_lst)))
-  ##   }
-  ##   main()
-  ## },  by = IX ]
-
-  rename = c(
-      "am" = "AlphaMissense",
-      "sift" = "SIFT",
-      "pphen" = "Polyphen2_HVAR",
-      "clinvar" = "Clinvar"
-  )
-
-  ## ot[["echtvar_fields"]] = tlst_final$out_lst
-
-
-  for (j in seq_len(NROW(rename))) {
-      nm_map = rename[j]
-      ## valx = unlist(tlst_mg[[names(nm_map)]], recursive = FALSE)
-      valx = tlst_mg[[names(nm_map)]]
-      df = mclapply(
-        X = valx, 
-        FUN = function(x) {
-          nr = NROW(x)
-          if (nr > 0) {
-            z = data.frame(x, stringsAsFactors = FALSE)
-            ## class(z) = "data.frame"
-            ## attr(z, "row.names") = base::.set_row_names(nr)
-            return(jsonlite::unbox(z))
-          }
-          return(NULL)
-        }
-      )
-      ot[[nm_map]] = df
+  for (name in c("AlphaMissense", "SIFT", "Polyphen2_HVAR", "Clinvar")) {
+    mapping <- .class_icon_mapping(name)
+    mapping$columns <- NULL
+    class(mapping) <- "list"
+    if (isTRUE(mapping$require_snv)) {
+      mapping$inputs$ref <- "vcf_ref"
+      mapping$inputs$alt <- "vcf_alt"
+    }
+    # Older oncotables may not carry SIFT/Polyphen scores; preserve that absence.
+    score_column <- switch(name, SIFT = "dbNSFP_SIFT_score",
+      Polyphen2_HVAR = "dbNSFP_Polyphen2_HVAR_score", NULL)
+    if (!is.null(score_column) && score_column %in% names(ot)) {
+      mapping$inputs$score <- score_column
+      mapping$score <- list(input = "score")
+    }
+    ot[[name]] <- .class_icon_values(ot, .class_icon_mapping(mapping))
   }
-
-
-
-  is_space_in_nms = any(grepl(" ", names(ot)))
-  if (is_space_in_nms) stop("wtf")
-  
-  return(ot)
+  ot
 }
 
 
@@ -2620,11 +2331,18 @@ create_oncotable <- function(
 #' @param return_table Return the data.table instead of JSON (default FALSE).
 #' @param pair Optional sample identifier for all records. Mutually exclusive
 #'   with sample_column. Otherwise an existing sample field is retained.
+#' @param annotations Optional right input or named annotation-source descriptors
+#'   accepted by left_join_events(). Joins run before JSON field projection;
+#'   added annotation columns are retained automatically, and schema may rename
+#'   them. Source descriptors can disable ALT/transcript matching when absent.
 #' @return A jsonlite JSON string, or a data.table when return_table is TRUE.
 #'   Empty inputs return an empty JSON array. Missing annotations are null.
 #' @details Genome_Location and Variant_g are derived from coordinates and
 #'   alleles when absent. Variant falls back to Variant_g when absent; type
 #'   falls back to vartype. Supplied values are not reclassified or deduplicated.
+#'   Multi-breakpoint loci retain one fusion record: fusion_gene_coords and the
+#'   default Genome_Location contain all breakpoint intervals. Missing fusion_genes
+#'   falls back to gene, and missing type/vartype to fusion.
 #'   Rows lacking genomic coordinates (for example negative controls) are
 #'   omitted with a warning because they are not genomic event records.
 #' @export
@@ -2634,7 +2352,8 @@ create_filtered_events_direct <- function(
     schema = NULL,
     out_file = NULL,
     return_table = FALSE,
-    pair = NULL
+    pair = NULL,
+    annotations = NULL
 ) {
   scalar_name <- function(x) is.character(x) && length(x) == 1L && !is.na(x) && nzchar(x)
   if (!is.null(sample_column) && !scalar_name(sample_column)) stop("sample_column must be a single column name")
@@ -2645,43 +2364,14 @@ create_filtered_events_direct <- function(
     stop("return_table must be TRUE or FALSE")
   }
 
-  mapping <- character()
-  if (!is.null(schema)) {
-    if (scalar_name(schema) && is.null(names(schema)) &&
-        (file.exists(path.expand(schema)) || grepl("^\\s*[\\[{]", schema) ||
-         grepl("\\.json$", schema, ignore.case = TRUE))) {
-      schema <- jsonlite::fromJSON(schema, simplifyVector = FALSE)
-      if (!is.list(schema) || (length(schema) > 0L && is.null(names(schema)))) {
-        stop("JSON schema must be an object mapping input columns to output field names")
-      }
-      if (!length(schema)) schema <- stats::setNames(character(), character())
-    }
-    descriptors <- is.list(schema) && length(schema) > 0L && all(vapply(schema,
-      function(x) is.list(x) && all(c("id", "title", "dataIndex") %in% names(x)), logical(1)))
-    if (descriptors) {
-      sources <- vapply(schema, function(x) {
-        if (!scalar_name(x$dataIndex)) stop("Schema dataIndex must be a single input column name")
-        x$dataIndex
-      }, character(1))
-      targets <- names(schema)
-      if (is.null(targets)) targets <- rep("", length(schema))
-      unnamed <- is.na(targets) | !nzchar(targets)
-      targets[unnamed] <- sources[unnamed]
-      mapping <- stats::setNames(gsub("[[:space:]]+", "_", targets), sources)
-    } else {
-      if (!(is.character(schema) || is.list(schema)) || is.null(names(schema)) ||
-          !all(vapply(as.list(schema), scalar_name, logical(1)))) {
-        stop("schema must be a named input-to-JSON mapping or a gOS descriptor list")
-      }
-      mapping <- stats::setNames(vapply(as.list(schema), identity, character(1)), names(schema))
-    }
-    if (anyNA(names(mapping)) || any(!nzchar(names(mapping))) ||
-        anyDuplicated(names(mapping)) || anyDuplicated(unname(mapping))) {
-      stop("Schema input and output field names must be non-empty and unique")
-    }
+  mapping <- .event_schema_mapping(schema)
+  variants <- read_any_variants(direct_input, schema = mapping)
+  annotation_fields <- character()
+  if (!is.null(annotations)) {
+    original_fields <- data.table::copy(names(variants))
+    variants <- left_join_events(variants, annotations)
+    annotation_fields <- setdiff(names(variants), original_fields)
   }
-
-  variants <- read_any_variants(direct_input)
   missing_sources <- setdiff(names(mapping), names(variants))
   if (length(missing_sources)) stop("Schema input columns not found: ", paste(missing_sources, collapse = ", "))
   if (!is.null(sample_column) && !sample_column %in% names(variants)) {
@@ -2704,7 +2394,7 @@ create_filtered_events_direct <- function(
     is_multi_hit_per_gene = NA, tertiary_field = NA_character_,
     seqnames = NA_character_, start = NA_integer_, end = NA_integer_, sample = NA_character_
   )
-  fields <- union(names(field_types), unname(mapping))
+  fields <- union(union(names(field_types), unname(mapping)), setdiff(annotation_fields, names(mapping)))
   sources <- stats::setNames(fields, fields)
   sources[unname(mapping)] <- names(mapping)
   selected <- sources %in% names(variants)
@@ -2720,11 +2410,21 @@ create_filtered_events_direct <- function(
   location <- rep(NA_character_, nrow(variants))
   located <- !is.na(variants$seqnames) & !is.na(variants$start) & !is.na(variants$end)
   location[located] <- paste0(variants$seqnames[located], ":", variants$start[located], "-", variants$end[located])
+  fusion_rows <- which(!absent(events$fusion_gene_coords))
+  if (length(fusion_rows)) {
+    location[fusion_rows] <- events$fusion_gene_coords[fusion_rows]
+    for (field in c("type", "vartype", "fusion_genes")) {
+      fill <- fusion_rows[absent(events[[field]][fusion_rows])]
+      if (length(fill)) data.table::set(events, i = fill, j = field,
+        value = if (field == "fusion_genes") events$gene[fill] else rep("fusion", length(fill)))
+    }
+  }
   fill <- which(absent(events$Genome_Location))
   if (length(fill)) data.table::set(events, i = fill, j = "Genome_Location", value = location[fill])
   allele_location <- rep(NA_character_, nrow(variants))
   alleles <- located & !absent(variants$REF) & !absent(variants$ALT)
   allele_location[alleles] <- paste0(location[alleles], " ", variants$REF[alleles], ">", variants$ALT[alleles])
+  allele_location[fusion_rows] <- location[fusion_rows]
   fill <- which(absent(events$Variant_g))
   if (length(fill)) data.table::set(events, i = fill, j = "Variant_g", value = allele_location[fill])
   genomic_rows <- which(!absent(events$Variant_g) & grepl("^[^:[:space:]]+:", events$Variant_g))
@@ -3747,4 +3447,257 @@ merge_oncokb_multiplicity <- function(
 
   oncokb_multiplicity$multiplicity_id_match <- skey$subject.id
   return(oncokb_multiplicity)
+}
+
+
+#' Left join variant annotations by genomic keys
+#'
+#' Join MAF, TSV, VCF, data.frame, data.table or GRanges inputs without
+#' modifying input tables. Exact joins use data.table; interval joins use
+#' gUtils::gr_construct_by() and gUtils::gr.findoverlaps().
+#'
+#' @param left,right Variant inputs accepted by read_any_variants(). Unlike
+#'   that reader, table column names are preserved. Alternatively, right may
+#'   be a named list of source descriptors, each containing input and optional
+#'   schema, left_schema, columns, by_alt, by_transcript and type overrides. Sources join
+#'   sequentially in list order; names do not automatically prefix columns.
+#' @param left_schema,right_schema Named character vectors or lists mapping
+#'   input columns to roles: seqnames, start, end, REF, ALT, transcript or locus.
+#'   For example c(chr = "seqnames", pos = "start", tx = "transcript").
+#'   Unspecified roles are guessed from common column names, case-insensitively.
+#'   Without coordinate columns, a unique chromosome:position or
+#'   chromosome:start-end column is detected using only the first three rows.
+#'   An explicit locus mapping bypasses this probe.
+#' @param by_alt,by_transcript Also match ALT and transcript (both TRUE by
+#'   default). Enabled keys must have a column on both sides; disable explicitly
+#'   for inputs without these fields. Transcript versions are matched literally.
+#' @param type equal (default) requires identical chromosome, start and end.
+#'   any matches intersecting ranges; within requires the left range to be
+#'   contained in the right; start or end require the corresponding boundary
+#'   to match. Strand is ignored. ALT/transcript constraints apply to every type.
+#' @param columns Right columns to append. NULL selects all except recognized
+#'   coordinate, allele and transcript columns. A character vector selects columns; a named vector or list maps
+#'   input column names to output names, e.g. c(score = "annotation_score").
+#'   Object-valued entries are keyed by output field: list(AlphaMissense =
+#'   list(viewType = "class-icon")). The output key selects a record in
+#'   extdata/class-icon-rules.json. Optional mapping selects a different packaged
+#'   key, a JSON file or an inline rule object; inputs overrides column names.
+#'   Aggregate JSON files are indexed by the output key.
+#'   Ordinary descriptors use column, optional viewType = "formatted-number",
+#'   and missing tokens (converted to NA). No transformations run unless requested.
+#' @param suffix Two suffixes for colliding left/right output names.
+#' @return A data.table in left-row order, with multiple matches expanded in
+#'   right-row order and missing annotations for unmatched rows. Missing, empty
+#'   or dot keys never match, including other missing keys.
+#' @details Coordinates are 1-based, inclusive and normalized to NCBI chromosome
+#'   names for matching only. Without end, REF length determines the interval
+#'   (or a single position without REF). Alleles, including comma-separated
+#'   multiallelic ALT values, are literal: this is not MAF/VCF indel normalization
+#'   or reference-aware variant equivalence. All matches are retained, including
+#'   many-to-many matches; large duplicate groups can produce large outputs.
+#'   Fusion matches additionally require identical ordered breakpoint intervals,
+#'   including for overlap modes; a fusion cannot match a single-site variant.
+#' @export
+left_join_events <- function(
+    left,
+    right,
+    left_schema = NULL,
+    right_schema = NULL,
+    by_alt = TRUE,
+    by_transcript = TRUE,
+    type = c("equal", "any", "within", "start", "end"),
+    columns = NULL,
+    suffix = c(".x", ".y")
+) {
+  type <- match.arg(type)
+  for (flag in c("by_alt", "by_transcript")) {
+    value <- get(flag)
+    if (!is.logical(value) || length(value) != 1L || is.na(value)) {
+      stop(flag, " must be TRUE or FALSE")
+    }
+  }
+  if (!is.character(suffix) || length(suffix) != 2L || anyNA(suffix)) {
+    stop("suffix must contain two non-missing strings")
+  }
+  if (is.list(right) && !is.data.frame(right)) {
+    if (is.null(names(right)) || anyNA(names(right)) || any(!nzchar(names(right))) ||
+        anyDuplicated(names(right))) stop("Annotation sources must be a named list")
+    result <- left
+    allowed <- c("input", "schema", "left_schema", "columns", "by_alt", "by_transcript", "type")
+    for (source in names(right)) {
+      descriptor <- right[[source]]
+      if (!is.list(descriptor) || is.null(names(descriptor)) ||
+          anyDuplicated(names(descriptor)) || !"input" %in% names(descriptor) ||
+          any(!names(descriptor) %in% allowed)) {
+        stop("Invalid annotation source descriptor: ", source)
+      }
+      option <- function(name, default) {
+        if (name %in% names(descriptor)) descriptor[[name]] else default
+      }
+      result <- left_join_events(result, descriptor$input,
+        left_schema = option("left_schema", left_schema), right_schema = option("schema", right_schema),
+        by_alt = option("by_alt", by_alt), by_transcript = option("by_transcript", by_transcript),
+        type = option("type", type), columns = option("columns", columns), suffix = suffix)
+    }
+    return(if (length(right)) result else data.table::copy(.read_variant_input(left)))
+  }
+
+  left <- .read_variant_input(left)
+  right <- .read_variant_input(right)
+  lkey <- .event_join_keys(left, left_schema, by_alt, by_transcript, "left")
+  rkey <- .event_join_keys(right, right_schema, by_alt, by_transcript, "right")
+  if (!is.null(lkey$fusion) || !is.null(rkey$fusion)) {
+    for (key in list(lkey, rkey)) {
+      fusion <- key$fusion
+      if (is.null(fusion)) fusion <- rep("", nrow(key$table)) else fusion[is.na(fusion)] <- ""
+      data.table::set(key$table, j = "fusion_gene_coords", value = fusion)
+    }
+  }
+  column_specs <- .event_columns(columns, names(right), rkey$columns)
+  output_names <- vapply(column_specs, `[[`, character(1), "output")
+  left_names <- names(left)
+  common <- intersect(left_names, output_names)
+  left_names[left_names %in% common] <- paste0(left_names[left_names %in% common], suffix[1L])
+  output_names[output_names %in% common] <- paste0(output_names[output_names %in% common], suffix[2L])
+  if (anyDuplicated(c(left_names, output_names))) stop("Output column names collide; choose columns or suffix")
+
+  join_columns <- data.table::copy(names(lkey$table))
+  li <- which(stats::complete.cases(lkey$table))
+  ri <- which(stats::complete.cases(rkey$table))
+  matches <- data.table::data.table(left_id = integer(), right_id = integer())
+  if (length(li) && length(ri)) {
+    lk <- if (length(li) == nrow(lkey$table)) lkey$table else lkey$table[li]
+    rk <- if (length(ri) == nrow(rkey$table)) rkey$table else rkey$table[ri]
+    if (type == "equal") {
+      data.table::set(lk, j = "left_id", value = li)
+      data.table::set(rk, j = "right_id", value = ri)
+      matches <- rk[lk, on = join_columns, nomatch = 0L, allow.cartesian = TRUE,
+        .(left_id = i.left_id, right_id)]
+    } else {
+      by <- setdiff(join_columns, c("seqnames", "start", "end"))
+      # Integer group IDs avoid delimiter collisions in gr_construct_by().
+      if (length(by)) {
+        groups <- unique(rk[, by, with = FALSE])
+        data.table::set(groups, j = "event_group", value = seq_len(nrow(groups)))
+        lgroup <- groups[lk, on = by, event_group]
+        rgroup <- groups[rk, on = by, event_group]
+        keep <- which(!is.na(lgroup))
+        li <- li[keep]
+        lk <- lk[keep]
+        lk <- lk[, c("seqnames", "start", "end"), with = FALSE]
+        rk <- rk[, c("seqnames", "start", "end"), with = FALSE]
+        data.table::set(lk, j = "event_group", value = lgroup[keep])
+        data.table::set(rk, j = "event_group", value = rgroup)
+        by <- "event_group"
+      }
+      if (!length(by)) by <- NULL
+      if (length(li)) {
+        make_ranges <- function(keys) {
+          ranges <- GenomicRanges::GRanges(seqnames = keys$seqnames,
+            ranges = IRanges::IRanges(keys$start, keys$end))
+          if (length(by)) ranges$event_group <- keys$event_group
+          gUtils::gr_construct_by(ranges, by = by)
+        }
+        query <- make_ranges(lk)
+        subject <- make_ranges(rk)
+        hits <- gUtils::gr.findoverlaps(query, subject, type = type, return.type = "data.table")
+        if (nrow(hits)) matches <- data.table::data.table(
+          left_id = li[hits$query.id], right_id = ri[hits$subject.id])
+      }
+    }
+  }
+  data.table::setorderv(matches, c("left_id", "right_id"))
+  rows <- matches[data.table::data.table(left_id = seq_len(nrow(left))), on = "left_id",
+    allow.cartesian = TRUE]
+  result <- left[rows$left_id]
+  data.table::setnames(result, left_names)
+  for (j in seq_along(column_specs)) {
+    data.table::set(result, j = output_names[j], value = .event_column_values(right, rows$right_id, column_specs[[j]]))
+  }
+  result
+}
+
+.event_join_keys <- function(input, schema, by_alt, by_transcript, side) {
+  if (anyDuplicated(names(input))) stop(side, " column names must be unique")
+  aliases <- .variant_column_aliases
+  aliases$ALT <- c(aliases$ALT, "allele")
+  aliases$transcript <- c("transcript", "transcript_id", "transcriptid", "feature",
+    "annotation_transcript", "enst", "refseq", "transcript_name")
+  roles <- c("seqnames", "start", "end", "REF", "ALT", "transcript", "locus")
+  mapping <- stats::setNames(rep(NA_character_, length(roles)), roles)
+  if (!is.null(schema)) {
+    if (!(is.character(schema) || is.list(schema)) || is.null(names(schema)) ||
+        anyNA(names(schema)) || any(!nzchar(names(schema))) || anyDuplicated(names(schema)) ||
+        !all(vapply(as.list(schema), function(x) is.character(x) && length(x) == 1L &&
+          !is.na(x) && x %in% roles, logical(1)))) {
+      stop(side, " schema must map input column names to join roles")
+    }
+    targets <- unname(unlist(schema, use.names = FALSE))
+    if (anyDuplicated(targets)) stop(side, " schema roles must be unique")
+    if (any(!names(schema) %in% names(input))) stop(side, " schema columns not found: ",
+      paste(setdiff(names(schema), names(input)), collapse = ", "))
+    mapping[targets] <- names(schema)
+  }
+  column_names <- sub("^#", "", tolower(names(input)))
+  for (role in intersect(names(aliases), names(mapping)[is.na(mapping)])) {
+    index <- match(aliases[[role]], column_names)
+    index <- index[!is.na(index)]
+    if (length(index)) mapping[role] <- names(input)[index[1L]]
+  }
+  locus <- NULL
+  if (!is.na(mapping["locus"]) || anyNA(mapping[c("seqnames", "start")])) {
+    locus <- .variant_locus_coordinates(input,
+      column = if (is.na(mapping["locus"])) NULL else mapping[["locus"]])
+  }
+  required <- c("seqnames", "start", if (by_alt) "ALT", if (by_transcript) "transcript")
+  missing <- required[is.na(mapping[required]) & !required %in% names(locus)]
+  if (length(missing)) stop(side, " missing required join columns: ", paste(missing, collapse = ", "))
+  field <- function(role) {
+    if (!is.na(mapping[role])) input[[mapping[[role]]]] else locus[[role]]
+  }
+  text <- function(x) {
+    if (is.list(x) || inherits(x, "List")) stop(side, " join keys must be scalar columns")
+    x <- as.character(x)
+    absent <- which(!is.na(x) & x %in% c("", "."))
+    if (length(absent)) x[absent] <- NA_character_
+    x
+  }
+  coordinate <- function(x, role) {
+    values <- if (is.numeric(x)) x else suppressWarnings(as.numeric(as.character(x)))
+    invalid <- (!is.na(x) & is.na(values)) | (!is.na(values) &
+      (!is.finite(values) | values < 1 | values > .Machine$integer.max | values != trunc(values)))
+    if (any(invalid)) stop(side, " ", role, " must contain positive integer coordinates or NA")
+    as.integer(values)
+  }
+  chromosome <- text(field("seqnames"))
+  unique_chr <- unique(chromosome)
+  chromosome <- gUtils::remap_seqlevels(unique_chr, style = "NCBI")[match(chromosome, unique_chr)]
+  start <- coordinate(field("start"), "start")
+  end <- field("end")
+  if (is.null(end)) {
+    ref <- field("REF")
+    end <- if (is.null(ref)) start else as.numeric(start) + pmax(1L, nchar(as.character(ref)), na.rm = TRUE) - 1L
+  }
+  end <- coordinate(end, "end")
+  if (any(end < start, na.rm = TRUE)) stop(side, " end must be at least start")
+  keys <- data.table::data.table(seqnames = chromosome, start = start, end = end)
+  if (by_alt) {
+    alt <- text(field("ALT"))
+    if ((is.null(schema) || !"ALT" %in% unlist(schema, use.names = FALSE)) &&
+        tolower(mapping[["ALT"]]) %in% c("tumor_seq_allele2", "tum_allele2", "tumor_allele2")) {
+      allele1 <- match(c("tumor_seq_allele1", "tum_allele1", "tumor_allele1"), column_names)
+      allele1 <- allele1[!is.na(allele1)]
+      ref <- field("REF")
+      if (length(allele1) && !is.null(ref)) {
+        alternative <- text(input[[allele1[1L]]])
+        use <- which(alt == ref & alternative != ref)
+        if (length(use)) alt[use] <- alternative[use]
+      }
+    }
+    data.table::set(keys, j = "ALT", value = alt)
+  }
+  if (by_transcript) data.table::set(keys, j = "transcript", value = text(field("transcript")))
+  fusion <- if (!is.null(locus$fusion_gene_coords)) locus$fusion_gene_coords else input$fusion_gene_coords
+  list(table = keys, columns = c(unname(mapping[!is.na(mapping)]),
+    if (!is.null(fusion)) "fusion_gene_coords"), fusion = fusion)
 }

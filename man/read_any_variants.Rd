@@ -4,7 +4,7 @@
 \alias{read_any_variants}
 \title{Read variants from common file formats}
 \usage{
-read_any_variants(variants, genome = "hg19", ...)
+read_any_variants(variants, genome = "hg19", ..., schema = NULL)
 }
 \arguments{
 \item{variants}{A local file path, data.frame, data.table or GRanges.
@@ -14,6 +14,9 @@ are also supported. Text formats are detected from their headers.}
 \item{genome}{Reference genome passed to the VCF reader (default hg19).}
 
 \item{...}{Additional arguments to gGnome's VCF reader, such as geno.}
+\item{schema}{Event input-to-output mapping, JSON file/inline object or gOS
+descriptors. The source mapped to Variant_g is tried explicitly as a locus
+before coordinate aliases or guessing. Other mappings do not rename reader columns.}
 }
 \value{
 A data.table with the six standard columns first, followed by
@@ -37,9 +40,29 @@ Common coordinate and allele column aliases are recognized,
   A unique matching column is parsed for all rows; explicit coordinate
   columns take precedence. Non-locus rows (such as negative controls) are
   retained with missing inferred coordinates. Ambiguous columns error.
-  Missing REF or ALT columns are filled with NA, not guessed from coding
-  or genotype annotations. Without an end column or a parsed locus, the
-  reference allele length determines the end (at least one base).
-  Missing strand values become \code{*}. Input tables are not modified by
-  reference. Invalid explicit coordinates produce an error.
+An explicit Variant_g source is scanned across all rows, bypassing the three-row
+probe. If any values match chromosome:position or chromosome:start-end, it supplies
+all three coordinate fields, overriding existing coordinates. Nonmatching rows
+retain missing coordinates. If no values match, ordinary aliases and guessing apply.
+Invalid numeric coordinates or reversed ranges error rather than silently falling back.
+The source column remains unchanged. Point loci span REF; explicit ranges retain their end.
+Ordered fusion loci such as \code{chr22:23631808-chr9:133729451} (two or more
+single-base breakpoints) remain one row. The first breakpoint supplies
+seqnames/start/end; fusion_gene_coords contains every normalized breakpoint
+as comma-separated chr:pos-pos intervals, in input order. REF does not extend
+fusion breakpoints. Every breakpoint must be a positive integer coordinate.
+Missing REF or ALT columns are inferred from a unique column
+whose first three rows contain nucleotide pairs such as \code{G/T}; a
+\code{Genotype} column takes precedence. Slash-delimited values are split
+once, case is normalized to uppercase, and invalid later values become
+missing. Numeric and phased genotypes are not inferred. Explicit REF and ALT
+columns take precedence, including for rows with missing values. Without an
+end column, the reference allele length determines the end (at least one
+base); point loci use the same rule, while explicit locus ranges retain their
+end. Complete \code{vcf_pos}, \code{vcf_ref} and \code{vcf_alt} columns supply
+normalized start, REF and ALT, and the end is derived from REF length while
+original columns remain available. Descriptive OncoKB MAF text is parsed with
+quote-aware handling of tabs, newlines and doubled quotes.
+Missing strand values become \code{*}. Input tables are not modified by
+reference. Invalid explicit coordinates produce an error.
 }
