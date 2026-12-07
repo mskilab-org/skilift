@@ -65,7 +65,7 @@ References: local reference one
 local reference two", 3L))
   expect_true(is.na(result$variant_summary[4]))
   expect_identical(result$variant_summary[5], "Comments: deletion comments")
-  expect_identical(result$Variant, input$Variant)
+  expect_identical(result$Variant, paste(input$Variant, input$variant_c, sep = " / "))
   expect_identical(result$effect_description, input$effect_description)
   custom <- input
   names(custom)[names(custom) == "variant_c"] <- "Coding"
@@ -109,6 +109,7 @@ test_that("heme post hoc annotations reach written direct-event JSON including n
   records <- jsonlite::fromJSON(json, simplifyVector = FALSE)
   expect_identical(jsonlite::fromJSON(path, simplifyVector = FALSE), records)
   expect_equal(records[[1]]$Tier, 3)
+  expect_identical(records[[1]]$Variant, "p.Val530Ile / c.1588G>A")
   expect_identical(records[[1]]$variant_summary, "Comments: KIT local comments
 
 References: local reference one
@@ -124,4 +125,22 @@ local reference two")
   empty <- post_hoc_myeloseqer(data.frame(gene = character()), directory)
   expect_identical(empty$Tier, integer())
   expect_identical(empty$variant_summary, character())
+})
+
+test_that("Variant displays both HGVS changes or the single available change", {
+  directory <- heme_post_hoc_exports()
+  on.exit(unlink(directory, recursive = TRUE))
+  input <- data.frame(gene = "UNKNOWN",
+    Variant = c("p.Cys1263Tyr", "p.Cys1263Tyr", NA, "", "NA", NA, "1:10-10 G>A"),
+    variant_c = c("c.3788G>A", NA, "c.3788G>A", "c.3788G>A", "c.3788G>A", NA, "c.3788G>A"))
+  result <- post_hoc_myeloseqer(input, directory)
+  expect_identical(result$Variant, c("p.Cys1263Tyr / c.3788G>A", "p.Cys1263Tyr",
+    rep("c.3788G>A", 3), NA_character_, "c.3788G>A"))
+  expect_identical(result$variant_c, input$variant_c)
+  expect_identical(post_hoc_myeloseqer(data.frame(gene = "UNKNOWN", Variant = "p.Cys1263Tyr"), directory)$Variant,
+    "p.Cys1263Tyr")
+  expect_identical(post_hoc_myeloseqer(data.frame(gene = "UNKNOWN", variant_c = "c.3788G>A"), directory)$Variant,
+    "c.3788G>A")
+  expect_identical(post_hoc_myeloseqer(data.frame(gene = "UNKNOWN", Variant = "1:10-10 G>A"), directory)$Variant,
+    "1:10-10 G>A")
 })

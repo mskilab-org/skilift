@@ -38,6 +38,7 @@ test_that("CLI myeloseqer tiering follows annotations in serial and parallel wor
     records <- lapply(cohort$sample, function(sample) jsonlite::fromJSON(
       file.path(directory, name, sample, "filtered.events.json"), simplifyVector = FALSE))
     expect_equal(records[[1]][[1]]$Tier, 3)
+    expect_identical(records[[1]][[1]]$Variant, "p.Val530Ile / c.1588G>A")
     expect_identical(records[[1]][[1]]$variant_summary, "Comments: KIT local\n\nReferences: KIT references")
     expect_equal(records[[2]][[1]]$Tier, 3)
     expect_null(records[[2]][[1]]$variant_summary)

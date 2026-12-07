@@ -34,6 +34,10 @@
 #'   (JSON null). Events unmatched by PMKB and local rules receive Tier 3,
 #'   replacing any supplied tier; their existing summary is retained.
 #'   Missing annotation columns are added. effect_description is unchanged.
+#'   Variant displays protein HGVS followed by coding HGVS separated by " / "
+#'   when both are present, otherwise the available HGVS change. Original protein
+#'   notation is retained; display formatting runs after annotation matching.
+#'   When neither is present, an existing Variant fallback is retained.
 #' @examples
 #' \dontrun{
 #' create_filtered_events_direct(variants,
@@ -93,6 +97,7 @@ post_hoc_myeloseqer <- function(
     value
   }
   protein <- column_values(protein_column)
+  protein_display <- protein
   amino_acids <- c(Ala = "A", Arg = "R", Asn = "N", Asp = "D", Cys = "C",
     Gln = "Q", Glu = "E", Gly = "G", His = "H", Ile = "I", Leu = "L",
     Lys = "K", Met = "M", Phe = "F", Pro = "P", Ser = "S", Thr = "T",
@@ -146,5 +151,13 @@ post_hoc_myeloseqer <- function(
   }
   data.table::set(result, j = "Tier", value = tiers)
   data.table::set(result, j = "variant_summary", value = summaries)
+  display <- column_values("Variant")
+  has_protein <- !is.na(protein_display) & grepl("^p\\.", protein_display)
+  has_coding <- !is.na(coding)
+  display[has_protein] <- protein_display[has_protein]
+  display[has_coding & !has_protein] <- coding[has_coding & !has_protein]
+  both <- has_protein & has_coding
+  display[both] <- paste(protein_display[both], coding[both], sep = " / ")
+  data.table::set(result, j = "Variant", value = display)
   result
 }

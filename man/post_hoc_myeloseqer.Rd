@@ -53,6 +53,10 @@ Uses heme_pmkbdb_July28_2026.csv and
   (JSON null). Events unmatched by PMKB and local rules receive Tier 3,
   replacing any supplied tier; their existing summary is retained.
   Missing annotation columns are added. effect_description is unchanged.
+  Variant displays protein HGVS followed by coding HGVS separated by " / "
+  when both are present, otherwise the available HGVS change. Original protein
+  notation is retained; display formatting runs after annotation matching.
+  When neither is present, an existing Variant fallback is retained.
 }
 \examples{
 \dontrun{

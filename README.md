@@ -313,6 +313,9 @@ and order are preserved. The myeloseqer event schema retains `Exon` as `exon_ran
 for exon-qualified rules; protein HGVS supplies the codon when not explicit.
 Events unmatched by PMKB and local rules receive Tier 3, replacing any supplied
 tier while retaining their existing summary.
+`Variant` displays `p. / c.` when both HGVS changes exist, or the one available;
+the original protein notation is preserved. Annotation matching uses the separate
+changes before display formatting.
 
 `oncokb.json` (input columns → join roles and output fields):
 
