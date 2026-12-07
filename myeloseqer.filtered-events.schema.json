@@ -5,6 +5,7 @@
   "Type": "type",
   "Amino.Acid.Change": "Variant",
   "Coding": "variant_c",
+  "Exon": "exon_rank",
   "Transcript": "transcript_id",
   "Locus": "Variant_g",
   "Frequency": "VAF",

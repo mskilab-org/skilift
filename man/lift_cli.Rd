@@ -18,7 +18,8 @@ lift_cli(
   show_all_small_muts_tags = FALSE,
   show_all_cna_tags = FALSE,
   show_all_svs_tags = FALSE,
-  annotations = list()
+  annotations = list(),
+  tier = NULL
 )
 }
 \arguments{
@@ -56,6 +57,9 @@ Column names refer to read_any_variants() output. ALT/transcript matching
 defaults to TRUE. Sources join in order; selected fields are retained in JSON.
 columns also accepts output-keyed class-icon and numeric descriptors from
 left_join_events(). Mapping paths resolve relative to the schema file.}
+\item{tier}{Optional post hoc tiering source: NULL (default) or "myeloseqer".
+Runs post_hoc_myeloseqer() after annotation joins and event projection,
+before JSON writing, highlights, and summary generation.}
 }
 \value{Invisibly, a data.table of metadata in cohort order.}
 \description{Lift direct variants sample by sample}

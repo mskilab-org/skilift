@@ -28,3 +28,7 @@ R/metadata.R~
 **#**#**
 **#**
 omp-session-**
+src/*.o
+src/*.so
+
+*~

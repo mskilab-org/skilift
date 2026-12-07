@@ -301,6 +301,19 @@ Rscript R/lift_cli.R --source-dir . \
   --output-data-prefix output --cohort-name Annotated
 ```
 
+Add `--tier myeloseqer` to apply the heme application's PMKB category rules and
+exact-variant overrides after OncoKB/echtvar joins. In R, use
+`lift_cli(..., tier = "myeloseqer")`. This replaces matched events' `Tier` and
+`variant_summary` (Comments followed by References), preserves
+`effect_description`, and feeds the tiered events into summaries and highlights.
+Without `--tier`, annotations pass through unchanged. The hook uses the dated
+exports configured by `post_hoc_myeloseqer()`. One PMKB winner is selected per
+event: highest specificity, then lowest tier, then export order. Input row count
+and order are preserved. The myeloseqer event schema retains `Exon` as `exon_rank`
+for exon-qualified rules; protein HGVS supplies the codon when not explicit.
+Events unmatched by PMKB and local rules receive Tier 3, replacing any supplied
+tier while retaining their existing summary.
+
 `oncokb.json` (input columns → join roles and output fields):
 
 ```json

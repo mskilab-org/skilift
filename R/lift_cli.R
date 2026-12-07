@@ -35,6 +35,9 @@
 #'   source order; selected fields are exported without another event mapping.
 #'   columns also accepts output-keyed class-icon and numeric descriptors from
 #'   left_join_events(). Mapping-file paths resolve relative to the schema file.
+#' @param tier Optional post hoc tiering source: NULL (default) or "myeloseqer".
+#'   Runs post_hoc_myeloseqer() after annotation joins and event projection,
+#'   before JSON writing, highlights, and summary generation.
 #' @details When both identity columns are present, both must match. Patient-only
 #'   inputs select the same MRN's variants for each associated TM number. An input
 #'   without identity columns is accepted only for a single-sample cohort.
@@ -47,9 +50,13 @@ lift_cli <- function(cohort, direct_input, output_data_dir, mc.cores = 1L,
                      metadata_args = list(), sample_pattern = NULL,
                      show_all_tags = FALSE, show_all_small_muts_tags = FALSE,
                      show_all_cna_tags = FALSE, show_all_svs_tags = FALSE,
-                     annotations = list()) {
+                     annotations = list(), tier = NULL) {
   scalar_name <- function(x) is.character(x) && length(x) == 1L &&
     !is.na(x) && nzchar(x)
+  if (!is.null(tier) && (!scalar_name(tier) || tier != "myeloseqer")) {
+    stop("tier must be NULL or 'myeloseqer'")
+  }
+  post_hoc_modification <- if (is.null(tier)) NULL else post_hoc_myeloseqer
   if (is.character(cohort) && scalar_name(cohort)) {
     cohort <- data.table::fread(file = path.expand(cohort), keepLeadingZeros = TRUE,
       colClasses = list(character = c("sample", "patient")), check.names = FALSE)
@@ -175,7 +182,8 @@ lift_cli <- function(cohort, direct_input, output_data_dir, mc.cores = 1L,
     annotations <- lapply(annotation_sources, function(source) source$load(sample))
     out <- create_filtered_events_direct(selected, schema = schema, pair = sample,
       out_file = file.path(sample_dir, "filtered.events.json"), return_table = TRUE,
-      annotations = if (length(annotations)) annotations else NULL)
+      annotations = if (length(annotations)) annotations else NULL,
+      post_hoc_modification = post_hoc_modification)
     args <- metadata_defaults
     for (column in metadata_columns) {
       value <- cohort[[column]][[i]]
@@ -391,6 +399,7 @@ lift_cli_main <- function(args = commandArgs(trailingOnly = TRUE)) {
     "       [--metadata-args metadata.json]",
     "       [--input annotations.maf --schema annotation.json] ...",
     "       [--cohort-type heme|tumor_only|paired]",
+    "       [--tier myeloseqer]",
     "       [--source-dir path/to/Skilift-checkout]",
     "       [--sample-pattern '^TM[0-9]+-[0-9]+-[0-9]+']",
     "       [--show-all-tags] [--show-all-small-muts-tags]",
@@ -406,7 +415,7 @@ lift_cli_main <- function(args = commandArgs(trailingOnly = TRUE)) {
   }
   options <- c("cohort", "direct-input", "output-data-prefix", "cohort-name", "datasets-json", "mc-cores",
     "sample-column", "patient-column", "event-schema", "metadata-args", "sample-pattern", "source-dir", "cohort-type",
-    "input", "schema")
+    "input", "schema", "tier")
   flags <- c("show-all-tags", "show-all-small-muts-tags", "show-all-cna-tags", "show-all-svs-tags")
   parsed <- list()
   annotations <- list()
@@ -476,7 +485,7 @@ lift_cli_main <- function(args = commandArgs(trailingOnly = TRUE)) {
     mc.cores = if (is.null(parsed[["mc-cores"]])) 1L else suppressWarnings(as.numeric(parsed[["mc-cores"]])),
     sample_column = parsed[["sample-column"]], patient_column = parsed[["patient-column"]],
     schema = parsed[["event-schema"]], metadata_args = metadata_args,
-    annotations = annotations,
+    annotations = annotations, tier = parsed[["tier"]],
     sample_pattern = parsed[["sample-pattern"]],
     show_all_tags = isTRUE(parsed[["show-all-tags"]]),
     show_all_small_muts_tags = isTRUE(parsed[["show-all-small-muts-tags"]]),

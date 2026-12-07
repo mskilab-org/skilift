@@ -2335,6 +2335,8 @@ create_oncotable <- function(
 #'   accepted by left_join_events(). Joins run before JSON field projection;
 #'   added annotation columns are retained automatically, and schema may rename
 #'   them. Source descriptors can disable ALT/transcript matching when absent.
+#' @param post_hoc_modification Optional function applied to projected events
+#'   immediately before serialization, for example post_hoc_myeloseqer().
 #' @return A jsonlite JSON string, or a data.table when return_table is TRUE.
 #'   Empty inputs return an empty JSON array. Missing annotations are null.
 #' @details Genome_Location and Variant_g are derived from coordinates and
@@ -2353,7 +2355,8 @@ create_filtered_events_direct <- function(
     out_file = NULL,
     return_table = FALSE,
     pair = NULL,
-    annotations = NULL
+    annotations = NULL,
+    post_hoc_modification = NULL
 ) {
   scalar_name <- function(x) is.character(x) && length(x) == 1L && !is.na(x) && nzchar(x)
   if (!is.null(sample_column) && !scalar_name(sample_column)) stop("sample_column must be a single column name")
@@ -2444,6 +2447,9 @@ create_filtered_events_direct <- function(
     events <- events[located]
   }
   data.table::setcolorder(events, fields)
+  if (is.function(post_hoc_modification)) {
+      events = post_hoc_modification(events)
+  }
   json <- jsonlite::toJSON(events, dataframe = "rows", pretty = TRUE, auto_unbox = TRUE, na = "null")
   if (!is.null(out_file)) writeLines(json, out_file, useBytes = TRUE)
   if (return_table) return(events)

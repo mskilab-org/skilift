@@ -11,7 +11,8 @@ create_filtered_events_direct(
   out_file = NULL,
   return_table = FALSE,
   pair = NULL,
-  annotations = NULL
+  annotations = NULL,
+  post_hoc_modification = NULL
 )
 }
 \arguments{
@@ -36,6 +37,8 @@ with sample_column. Otherwise an existing sample field is retained.}
 accepted by left_join_events(). Joins run before JSON field projection;
 added annotation columns are retained automatically, and schema may rename
 them. Source descriptors can disable ALT/transcript matching when absent.}
+\item{post_hoc_modification}{Optional function applied to projected events
+immediately before serialization, for example post_hoc_myeloseqer().}
 }
 \value{
 A jsonlite JSON string, or a data.table when return_table is TRUE.
