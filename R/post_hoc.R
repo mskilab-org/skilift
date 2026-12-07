@@ -73,7 +73,7 @@ post_hoc_myeloseqer <- function(
     comments <- !absent(interpretations)
     references <- !absent(citations)
     result <- rep(NA_character_, length(interpretations))
-    result[comments] <- paste0("Comments: ", trimws(interpretations[comments]))
+    result[comments] <- trimws(interpretations[comments])
     result[references & !comments] <- paste0("References: ", trimws(citations[references & !comments]))
     both <- comments & references
     result[both] <- paste0(result[both], "\n\nReferences: ", trimws(citations[both]))

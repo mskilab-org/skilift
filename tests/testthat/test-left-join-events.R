@@ -174,3 +174,19 @@ test_that("overlap partitions cannot collide on delimiters in key values", {
     ALT = c("A", "A:T"), transcript = c("T:T1", "T1"), score = c("wrong", "right"))
   expect_identical(left_join_events(left, right, type = "any")$score, "right")
 })
+
+test_that("effect descriptions retain existing text across empty annotation matches", {
+  left <- data.table::data.table(chr = "1", pos = 1:8, ALT = "T", transcript = "TX",
+    effect_description = c(rep("existing", 7), NA_character_))
+  right <- data.table::data.table(chr = "1", pos = 1:6, ALT = "T", transcript = "TX",
+    description = c("", NA, "   ", ".", "NA", "replacement"))
+  before <- data.table::copy(left)
+  result <- left_join_events(left, right, columns = c(description = "effect_description"))
+  expect_identical(left, before)
+  expect_identical(result$effect_description, c(rep("existing", 5), "replacement", "existing", NA_character_))
+  expect_false(any(c("effect_description.x", "effect_description.y") %in% names(result)))
+  repeated <- right[rep(6L, 2)]
+  repeated$description <- c("", "replacement")
+  expect_identical(left_join_events(left[6], repeated, columns = c(description = "effect_description"))$effect_description,
+    c("existing", "replacement"))
+})

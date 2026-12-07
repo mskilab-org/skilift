@@ -33,15 +33,15 @@ test_that("PMKB winners preserve event identity and Comments-before-References o
   expect_identical(result$sample, input$sample)
   expect_identical(result$Tier, c(1L, 1L, 1L, 3L, 3L))
   expect_identical(result$variant_c, input$variant_c)
-  expect_identical(result$variant_summary, c("Comments: KIT comments
+  expect_identical(result$variant_summary, c("KIT comments
 
 References: KIT reference one
 
 KIT reference two",
-    "Comments: BRAF one
+    "BRAF one
 
 References: old citation",
-    "Comments: KIT comments
+    "KIT comments
 
 References: KIT reference one
 
@@ -58,13 +58,13 @@ test_that("exact local overrides normalize protein notation and clear missing na
     effect_description = "preserved")
   result <- post_hoc_myeloseqer(input, directory)
   expect_identical(result$Tier, c(3L, 3L, 3L, 3L, 3L, 1L))
-  expect_identical(result$variant_summary[1:3], rep("Comments: KIT local comments
+  expect_identical(result$variant_summary[1:3], rep("KIT local comments
 
 References: local reference one
 
 local reference two", 3L))
   expect_true(is.na(result$variant_summary[4]))
-  expect_identical(result$variant_summary[5], "Comments: deletion comments")
+  expect_identical(result$variant_summary[5], "deletion comments")
   expect_identical(result$Variant, paste(input$Variant, input$variant_c, sep = " / "))
   expect_identical(result$effect_description, input$effect_description)
   custom <- input
@@ -88,7 +88,7 @@ test_that("missing HGVS, multi-gene events and fusions use only their eligible g
   expect_identical(multiple$Tier, 3L)
   fusion <- post_hoc_myeloseqer(data.frame(gene = "original", fusion_genes = "RUNX1(5) - RUNX1T1(2)", type = "FUSION"), directory)
   expect_identical(fusion$Tier, 1L)
-  expect_identical(fusion$variant_summary, c("Comments: RUNX1 fusion
+  expect_identical(fusion$variant_summary, c("RUNX1 fusion
 
 References: fusion references"))
   expect_identical(fusion$fusion_genes, "RUNX1(5) - RUNX1T1(2)")
@@ -110,7 +110,7 @@ test_that("heme post hoc annotations reach written direct-event JSON including n
   expect_identical(jsonlite::fromJSON(path, simplifyVector = FALSE), records)
   expect_equal(records[[1]]$Tier, 3)
   expect_identical(records[[1]]$Variant, "p.Val530Ile / c.1588G>A")
-  expect_identical(records[[1]]$variant_summary, "Comments: KIT local comments
+  expect_identical(records[[1]]$variant_summary, "KIT local comments
 
 References: local reference one
 

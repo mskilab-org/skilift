@@ -88,7 +88,7 @@ test_that("CSV Genotype nucleotide pairs infer reference, alternate, and anchore
   expect_identical(vapply(events, `[[`, character(1), "Genome_Location"),
     c("1:10-10", "1:20-22"))
   expect_identical(vapply(events, `[[`, character(1), "Variant_g"),
-    c("1:10-10 G>T", "1:20-22 CAA>C"))
+    c("1:10-10 G>T", "1:20-20 CAA>C"))
 })
 
 
@@ -237,7 +237,7 @@ test_that("MAF indel anchors and sample patterns survive annotation joins", {
   second <- annotation_events(file.path(directory, "out"), "S2")[[1]]
   expect_identical(first$variant_summary, "first")
   expect_identical(second$variant_summary, "second")
-  expect_identical(first$Variant_g, "1:20-22 CAA>C")
+  expect_identical(first$Variant_g, "1:20-20 CAA>C")
 })
 
 test_that("CLI annotation pairs preserve source order and reject unpaired schemas", {
@@ -265,4 +265,24 @@ test_that("CLI annotation pairs preserve source order and reject unpaired schema
   expect_error(lift_cli_main(c(base, "--cohort-name", "bad", "--schema", descriptor)), "preceding --input")
   expect_error(lift_cli_main(c(base, "--cohort-name", "bad", "--input", first, "--input", second)), "followed by --schema")
   expect_error(lift_cli_main(c(base, "--cohort-name", "bad", "--input", first)), "requires --schema")
+})
+
+test_that("CLI retains OncoKB effects when a later source supplies empty descriptions", {
+  directory <- tempfile()
+  on.exit(unlink(directory, recursive = TRUE))
+  cohort <- data.frame(sample = "S1", patient = "P1")
+  direct <- data.frame(sample = "S1", chr = "1", pos = 1:3, REF = "G", ALT = "A",
+    gene = "UNKNOWN", effect_description = "input effect")
+  onco <- data.frame(chr = "1", pos = 1:3, REF = "G", ALT = "A",
+    MUTATION_EFFECT_DESCRIPTION = c("OncoKB effect", "", "second effect"))
+  later <- data.frame(chr = "1", pos = 1:2, REF = "G", ALT = "A", description = c("", NA_character_))
+  suppressWarnings(lift_cli(cohort, direct, directory, tier = "myeloseqer",
+    annotations = list(
+      list(input = onco, schema = list(by_transcript = FALSE,
+        columns = c(MUTATION_EFFECT_DESCRIPTION = "effect_description"))),
+      list(input = later, schema = list(by_transcript = FALSE,
+        columns = c(description = "effect_description"))))))
+  events <- jsonlite::fromJSON(file.path(directory, "S1", "filtered.events.json"))
+  expect_identical(events$effect_description, c("OncoKB effect", "input effect", "second effect"))
+  expect_false(any(c("effect_description.x", "effect_description.y") %in% names(events)))
 })

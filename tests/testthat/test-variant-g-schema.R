@@ -55,7 +55,7 @@ test_that("direct event creator uses Variant_g before annotation joins", {
   expect_equal(event$start, 20)
   expect_equal(event$end, 22)
   expect_equal(event$score, .7)
-  expect_identical(event$Variant_g, "2:20")
+  expect_identical(event$Variant_g, "2:20-20 CAA>C")
   expect_identical(event$transcript_id, "TX")
 })
 
@@ -64,6 +64,7 @@ test_that("CLI uses the original event schema before initial ingestion and filte
   x <- data.frame(Sample = "S1", Genes = "GENE", Variant.Effect = "missense", Type = "SNV",
     Amino.Acid.Change = "p.V1F", Coding = "c.1G>T", Transcript = "TX", Locus = "chr2:20",
     Frequency = 2, Coverage = 100, Genotype = "G/T", other = "chr9:90")
+  x$Exon <- "1/2"
   variants <- file.path(root, "variants.tsv"); cohort <- file.path(root, "cohort.tsv")
   data.table::fwrite(x, variants, sep = "\t")
   data.table::fwrite(data.frame(sample = "S1", patient = "P1"), cohort, sep = "\t")
@@ -75,9 +76,43 @@ test_that("CLI uses the original event schema before initial ingestion and filte
   event <- jsonlite::fromJSON(file.path(root, "result", "S1", "filtered.events.json"), simplifyVector = FALSE)[[1]]
   expect_identical(event$seqnames, "2")
   expect_equal(event$start, 20)
-  expect_identical(event$Variant_g, "2:20")
+  expect_identical(event$Variant_g, "2:20-20 G>T")
   expect_identical(event$variant_c, "c.1G>T")
   expect_identical(event$transcript_id, "TX")
-  expect_identical(event$vartype, "missense")
+  expect_identical(event$vartype, "SNV")
+  expect_identical(event$type, "SNV")
   expect_equal(event$depth, 100)
+})
+
+test_that("small Variant_g includes coordinate spans and alleles without changing fusion or missing-allele values", {
+  input <- data.frame(chr = "3", pos = c(38182025L, 10L, 20L, 30L),
+    REF = c("G", "CAA", NA, "A"), ALT = c("T", "C", "T", "G"),
+    Variant_g = c("chr3:38182025", "chr3:10", "chr3:20", "chr3:30"),
+    type = c("SNV", "DEL", "SNV", "fusion"))
+  events <- jsonlite::fromJSON(create_filtered_events_direct(input))
+  expect_identical(events$Variant_g, c("3:38182025-38182025 G>T", "3:10-10 CAA>C", "3:20", "3:30"))
+  expect_identical(input$Variant_g, c("chr3:38182025", "chr3:10", "chr3:20", "chr3:30"))
+})
+
+test_that("indel Variant_g uses the anchor while genomic spans and equal-length alleles are retained", {
+  input <- data.frame(chr = "1", start = c(10L, 20L, 30L), end = c(12L, 22L, 31L),
+    REF = c("CAA", "C", "AC"), ALT = c("C", "CAA", "GT"))
+  result <- create_filtered_events_direct(input, return_table = TRUE)
+  expect_identical(result$Variant_g, c("1:10-10 CAA>C", "1:20-20 C>CAA", "1:30-31 AC>GT"))
+  expect_identical(result$Genome_Location, c("1:10-12", "1:20-22", "1:30-31"))
+  expect_identical(result$end, input$end)
+})
+
+test_that("small variant vartype is clamped after the hook sees the original consequence", {
+  input <- data.frame(chr = "1", pos = 1:3, REF = c("G", "CAA", NA), ALT = c("T", "C", NA),
+    Type = c("SNV", "INDEL", "FUSION"), Effect = c("missense", "frameshift_variant", "fusion"))
+  hook <- function(events) {
+    expect_identical(events$vartype, input$Effect)
+    expect_identical(events$type, input$Type)
+    events
+  }
+  result <- create_filtered_events_direct(input, schema = c(Type = "type", Effect = "vartype"),
+    return_table = TRUE, post_hoc_modification = hook)
+  expect_identical(result$vartype, c("SNV", "SNV", "fusion"))
+  expect_identical(result$type, input$Type)
 })

@@ -46,7 +46,9 @@ key, a JSON file or an inline rule object; inputs overrides column names.
 Aggregate JSON files are indexed by the output key. Ordinary descriptors use column,
 optional viewType = "formatted-number", and missing tokens (converted to NA).
 No transformations run unless requested.}
-\item{suffix}{Two suffixes for colliding left/right output names.}
+\item{suffix}{Two suffixes for colliding left/right output names.
+effect_description is coalesced instead: non-empty right text replaces left
+text, while NA, blank, whitespace-only, dot and literal NA values preserve it.}
 }
 \value{
 A data.table in left-row order, with multiple matches expanded in

@@ -2339,9 +2339,15 @@ create_oncotable <- function(
 #'   immediately before serialization, for example post_hoc_myeloseqer().
 #' @return A jsonlite JSON string, or a data.table when return_table is TRUE.
 #'   Empty inputs return an empty JSON array. Missing annotations are null.
-#' @details Genome_Location and Variant_g are derived from coordinates and
-#'   alleles when absent. Variant falls back to Variant_g when absent; type
-#'   falls back to vartype. Supplied values are not reclassified or deduplicated.
+#' @details Genome_Location is derived from coordinates when absent. For small
+#'   variants with coordinates and REF/ALT, Variant_g is formatted as
+#'   chromosome:start-end REF>ALT, replacing supplied locus-only values.
+#'   Indels use the first (VCF anchor) base for both display endpoints; genomic
+#'   start/end coordinates and Genome_Location retain their original spans.
+#'   Otherwise supplied Variant_g is retained. Variant falls back to Variant_g
+#'   when absent; type falls back to vartype. Rows are not deduplicated.
+#'   Small substitutions and indels use vartype = "SNV" for the gOS location
+#'   renderer; type retains its supplied consequence or variant classification.
 #'   Multi-breakpoint loci retain one fusion record: fusion_gene_coords and the
 #'   default Genome_Location contain all breakpoint intervals. Missing fusion_genes
 #'   falls back to gene, and missing type/vartype to fusion.
@@ -2427,8 +2433,16 @@ create_filtered_events_direct <- function(
   allele_location <- rep(NA_character_, nrow(variants))
   alleles <- located & !absent(variants$REF) & !absent(variants$ALT)
   allele_location[alleles] <- paste0(location[alleles], " ", variants$REF[alleles], ">", variants$ALT[alleles])
+  indels <- which(alleles & nchar(variants$REF) != nchar(variants$ALT))
+  if (length(indels)) allele_location[indels] <- paste0(variants$seqnames[indels],
+    ":", variants$start[indels], "-", variants$start[indels], " ",
+    variants$REF[indels], ">", variants$ALT[indels])
   allele_location[fusion_rows] <- location[fusion_rows]
-  fill <- which(absent(events$Variant_g))
+  small_variants <- alleles & !seq_len(nrow(events)) %in% fusion_rows
+  for (field in c("type", "vartype")) {
+    small_variants <- small_variants & !grepl("fusion", events[[field]], ignore.case = TRUE)
+  }
+  fill <- which(small_variants | absent(events$Variant_g))
   if (length(fill)) data.table::set(events, i = fill, j = "Variant_g", value = allele_location[fill])
   genomic_rows <- which(!absent(events$Variant_g) & grepl("^[^:[:space:]]+:", events$Variant_g))
   if (length(genomic_rows)) {
@@ -2442,14 +2456,25 @@ create_filtered_events_direct <- function(
   if (length(fill)) data.table::set(events, i = fill, j = "Variant", value = events$Variant_g[fill])
   fill <- which(absent(events$type))
   if (length(fill)) data.table::set(events, i = fill, j = "type", value = events$vartype[fill])
+  small_type <- small_variants
+  for (field in c("type", "vartype")) {
+    small_type <- small_type | toupper(events[[field]]) %in%
+      c("SNV", "SNP", "MNV", "MNP", "INDEL", "INS", "DEL", "INSERTION", "DELETION")
+  }
+  for (field in c("type", "vartype")) {
+    small_type <- small_type & !grepl("fusion", events[[field]], ignore.case = TRUE)
+  }
+  small_type[fusion_rows] <- FALSE
   if (any(!located)) {
     warning("Omitting ", sum(!located), " rows without genomic coordinates", call. = FALSE)
     events <- events[located]
+    small_type <- small_type[located]
   }
   data.table::setcolorder(events, fields)
   if (is.function(post_hoc_modification)) {
       events = post_hoc_modification(events)
   }
+  if (any(small_type)) data.table::set(events, i = which(small_type), j = "vartype", value = "SNV")
   json <- jsonlite::toJSON(events, dataframe = "rows", pretty = TRUE, auto_unbox = TRUE, na = "null")
   if (!is.null(out_file)) writeLines(json, out_file, useBytes = TRUE)
   if (return_table) return(events)
@@ -3492,6 +3517,8 @@ merge_oncokb_multiplicity <- function(
 #'   Ordinary descriptors use column, optional viewType = "formatted-number",
 #'   and missing tokens (converted to NA). No transformations run unless requested.
 #' @param suffix Two suffixes for colliding left/right output names.
+#'   effect_description is coalesced instead: non-empty right text replaces left
+#'   text, while NA, blank, whitespace-only, dot and literal NA values preserve it.
 #' @return A data.table in left-row order, with multiple matches expanded in
 #'   right-row order and missing annotations for unmatched rows. Missing, empty
 #'   or dot keys never match, including other missing keys.
@@ -3562,10 +3589,12 @@ left_join_events <- function(
   column_specs <- .event_columns(columns, names(right), rkey$columns)
   output_names <- vapply(column_specs, `[[`, character(1), "output")
   left_names <- names(left)
-  common <- intersect(left_names, output_names)
+  preserve_effect <- "effect_description" %in% intersect(left_names, output_names)
+  common <- setdiff(intersect(left_names, output_names), "effect_description")
   left_names[left_names %in% common] <- paste0(left_names[left_names %in% common], suffix[1L])
   output_names[output_names %in% common] <- paste0(output_names[output_names %in% common], suffix[2L])
-  if (anyDuplicated(c(left_names, output_names))) stop("Output column names collide; choose columns or suffix")
+  appended_names <- if (preserve_effect) setdiff(output_names, "effect_description") else output_names
+  if (anyDuplicated(c(left_names, appended_names))) stop("Output column names collide; choose columns or suffix")
 
   join_columns <- data.table::copy(names(lkey$table))
   li <- which(stats::complete.cases(lkey$table))
@@ -3618,7 +3647,14 @@ left_join_events <- function(
   result <- left[rows$left_id]
   data.table::setnames(result, left_names)
   for (j in seq_along(column_specs)) {
-    data.table::set(result, j = output_names[j], value = .event_column_values(right, rows$right_id, column_specs[[j]]))
+    value <- .event_column_values(right, rows$right_id, column_specs[[j]])
+    if (preserve_effect && output_names[j] == "effect_description") {
+      incoming <- as.character(value)
+      present <- !is.na(incoming) & !trimws(incoming) %in% c("", ".", "NA")
+      value <- as.character(result$effect_description)
+      value[present] <- incoming[present]
+    }
+    data.table::set(result, j = output_names[j], value = value)
   }
   result
 }

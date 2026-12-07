@@ -49,9 +49,15 @@ Convert variant files or tables to the flat event-record JSON array used
 by gOS, without oncotable annotation or driver filtering.
 }
 \details{
-Genome_Location and Variant_g are derived from coordinates and
-alleles when absent. Variant falls back to Variant_g when absent; type
-falls back to vartype. Supplied values are not reclassified or deduplicated.
+Genome_Location is derived from coordinates when absent. For small
+variants with coordinates and REF/ALT, Variant_g is formatted as
+chromosome:start-end REF>ALT, replacing supplied locus-only values.
+Indels use the first (VCF anchor) base for both display endpoints; genomic
+start/end coordinates and Genome_Location retain their original spans.
+Otherwise supplied Variant_g is retained. Variant falls back to Variant_g
+when absent; type falls back to vartype. Rows are not deduplicated.
+Small substitutions and indels use vartype = "SNV" for the gOS location
+renderer; type retains its supplied consequence or variant classification.
 Multi-breakpoint loci retain one fusion record: fusion_gene_coords and the
 default Genome_Location contain all breakpoint intervals. Missing fusion_genes
 falls back to gene, and missing type/vartype to fusion.

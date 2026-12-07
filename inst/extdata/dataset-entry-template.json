@@ -14,9 +14,8 @@
     "type",
     "effect",
     "tier",
-    "altCounts",
-    "refCounts",
     "vaf",
+	"depth",
     "alphamissense",
     "sift",
     "polyphen2",
@@ -57,6 +56,16 @@
       "title": "Clinvar",
       "dataIndex": "Clinvar",
       "viewType": "class-icon",
+      "sortable": true
+    },
+	{
+      "id": "depth",
+      "title": "DP",
+      "dataIndex": "depth",
+      "viewType": "formatted-number",
+      "rendererProps": {"format": "d"},
+      "type": "numeric",
+      "width": 100,
       "sortable": true
     },
     {

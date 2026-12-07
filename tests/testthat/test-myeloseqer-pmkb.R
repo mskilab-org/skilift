@@ -30,7 +30,7 @@ test_that("PMKB categories choose specificity, then tier, without duplicating ev
   expect_identical(result$gene, input$gene)
   expect_identical(result$Tier, c(1L, 2L, 2L, 1L, 1L, 3L, 3L, 1L, 1L, 3L,
     1L, 1L, 3L, 1L, 1L, 3L, 2L, 3L, 1L, 2L, 3L, 1L, 3L, 2L, 3L))
-  expect_identical(result$variant_summary[1:3], paste0("Comments: rule", c(1, 2, 4), "\n\nReferences: reference"))
+  expect_identical(result$variant_summary[1:3], paste0("rule", c(1, 2, 4), "\n\nReferences: reference"))
   expect_identical(result$effect_description, input$effect_description)
   input$variant_c <- NA_character_
   input$variant_c[3] <- "c.1799T>A"

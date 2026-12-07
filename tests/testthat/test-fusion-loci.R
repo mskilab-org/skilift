@@ -89,6 +89,7 @@ test_that("CLI exports SNVs and both fusion findings with sample-local annotatio
     Transcript = c("TX", NA, NA, NA),
     Locus = c("chr1:10", "chr22:23631808-chr9:133729451", "chr22:23632600-chr9:133729451", "negative"),
     Frequency = c(50, NA, NA, NA), Coverage = c(100, NA, NA, NA), Genotype = c("G/A", NA, NA, NA))
+  x$Exon <- c("1/2", NA, NA, NA)
   path <- file.path(root, "variants.csv"); data.table::fwrite(x, path)
   maf <- file.path(root, "annotations.maf")
   data.table::fwrite(data.frame(Chromosome = "1", Start_Position = 10, End_Position = 10,
