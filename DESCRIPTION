@@ -22,6 +22,7 @@ Imports:
     data.table (>= 1.10), 
     R6,
     jsonlite,
+    optparse,
     xml2,
     digest,
     filelock,

@@ -288,6 +288,62 @@ Without it, the script uses the installed Skilift package, which must provide
 In R, use `lift_cli(cohort, direct_input,
 output_data_dir, mc.cores = 4, sample_column = "TM", patient_column = "MRN")`.
 
+### Retiering history for gOS
+
+After `lift_cli.R`, export history alongside the generated sample data:
+
+```sh
+Rscript R/run_retier_trace.R --source-dir . \
+  --cohort-dir output/Annotated \
+  --retier_csv /path/to/heme_variant_tiering_history.csv \
+  --cores 4
+```
+
+Use `--sample <sample>` to restrict the export. This writes history artifacts
+without changing `filtered.events.json` or its final `Tier`.
+
+gOS loads these two TSVs from `<dataPath><caseId>/retier_trace/`:
+
+- `retier_agg_user_tier_<sourceStem>.tsv`
+- `retier_agg_tier_<sourceStem>.tsv`
+
+`sourceStem` defaults to `caseId`; Skilift uses the sample identifier for both.
+The raw TSV and RDS are audit artifacts, not inputs to this gOS importer.
+
+The following header columns are required by the
+[gOS case-interpretation importer](https://github.com/mskilab-org/gOS/blob/1e4b5a2/src/helpers/caseInterpretationImport.js):
+
+| Column | Required in | Contract |
+|---|---|---|
+| `onco_vkey` | Both TSVs | Four whitespace-separated tokens: `chromosome position REF ALT`, e.g. `3 38182025 G T`. Position is the VCF anchor, not an interval. |
+| `onco_vkey_kind` | Both TSVs | Must be exactly `vcf_coord`. The current importer rejects fusion keys. |
+| `onco_fusion_genes` | Both TSVs | Header required, but value is unused by the current small-variant importer. May be empty. |
+| `gene` | Both TSVs | Non-empty; must equal the event's `gene` after trimming. |
+| `hgvsc` | Both TSVs | Non-empty coding HGVS; must equal one slash-separated component of the event's `Variant`/`variant`, e.g. `c.610G>T` in `p.Val204Phe / c.610G>T`. |
+| `tier` | Both TSVs | Numeric tier `1`, `2`, or `3`; this is the historical observation, not necessarily the exported final `Tier`. |
+| `freq` | Both TSVs | Positive integer count of historical observations. |
+| `user` | User/tier TSV only | Header required; trimmed non-empty values identify users. Empty values become `Unattributed`. |
+
+For each row, gOS matches **exactly one event** using `gene`, `hgvsc`, and
+the chromosome/anchor/REF/ALT parsed from `onco_vkey` against event `Variant_g`
+(`chromosome:start-end REF>ALT`). Chromosome matching ignores a leading `chr`.
+The resolved event also needs a complete frontend identity: `uid`, `gene`,
+`Variant`/`variant`, and `type`.
+
+Each event/user/tier combination must occur only once in the user/tier TSV;
+each event/tier combination must occur only once in the tier TSV. For every
+event/tier, the sum of user frequencies must equal the tier-only frequency.
+Missing columns, unsupported keys, ambiguous/unmatched events, invalid counts,
+duplicates, or inconsistent totals reject the import. Extra audit columns
+such as `match_confidence`, `variant_key`, `myeloseq_tier`, and `onco_variant_p`
+are not required or used by this importer; it does not filter loose matches.
+
+Skilift converts small-variant `Variant_g` into the four-token VCF key for
+`onco_vkey`, retaining the start/anchor and full REF/ALT even for indels.
+Fusion trace rows remain unsupported by the current gOS importer.
+This contract is pinned to the linked gOS revision.
+
+
 ### Join existing OncoKB and echtvar annotations
 
 The direct CLI accepts precomputed annotations; it does not run either annotator:
