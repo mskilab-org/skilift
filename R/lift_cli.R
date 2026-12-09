@@ -13,11 +13,11 @@
 #'   cohort itself. Projected cohort metadata is written to output_cohort.tsv
 #'   with a replayable output.schema.json.
 #' @param direct_input Variant input accepted by read_any_variants(). Tabular
-#'   files preserve leading zeros in identifiers.
-#' @param output_data_dir Output directory; each sample gets filtered.events.json
-#'   and metadata.json. datafiles.json contains this run's metadata in cohort order.
-#' @param mc.cores Maximum concurrent samples (default 1). Each worker runs both
-#'   creation functions sequentially, without nested parallelism.
+#'   files preserve leading zeros in identifiers; required unless metadata_only.
+#' @param output_data_dir Output directory. Each sample gets metadata.json and,
+#'   in full mode, filtered.events.json. datafiles.json contains run metadata in
+#'   cohort order.
+#' @param mc.cores Maximum concurrent samples (default 1).
 #' @param sample_column Variant column matching cohort$sample. Defaults to a
 #'   schema field mapped to sample, or the literal sample column when present.
 #' @param patient_column Variant column matching cohort$patient. Defaults to a
@@ -41,7 +41,7 @@
 #'   common_columns and common_columns_schema (common-output policies and
 #'   per-column overrides from left_join_events()).
 #'   Column names refer to read_any_variants() output. A flat column-to-role
-#'   mapping is accepted. ALT/transcript matching default to TRUE. Joins run in
+#'   mapping is accepted. ALT/transcript matching defaults to TRUE. Joins run in
 #'   source order; selected fields are exported without another event mapping.
 #'   columns also accepts output-keyed class-icon and numeric descriptors from
 #'   left_join_events(). Mapping-file paths resolve relative to the schema file.
@@ -50,23 +50,45 @@
 #' @param tier Optional post hoc tiering source: NULL (default) or "myeloseqer".
 #'   Runs post_hoc_myeloseqer() after annotation joins and event projection,
 #'   before JSON writing, highlights, and summary generation.
-#' @details When both identity columns are present, both must match. Patient-only
+#' @param metadata_only Update only each cohort sample's existing metadata.json;
+#'   this mode does not create or modify event files. Requires no direct_input.
+#' @param metadata_policy How existing and incoming metadata are merged in
+#'   metadata-only mode: left, right, left_fill, right_fill, or scratch. scratch
+#'   discards existing metadata fields before applying updates; it never touches
+#'   event files.
+#' @param metadata_policy_schema Optional named mapping of dotted metadata paths
+#'   to left, right, left_fill, or right_fill overrides.
+#' @details Metadata-only mode merges metadata into existing metadata.json records
+#'   and updates cohort outputs without loading variants or changing
+#'   filtered.events.json. The scratch policy is destructive to metadata fields
+#'   only. Event-related options and metadata_args are rejected in this mode.
+#'   When both identity columns are present, both must match. Patient-only
 #'   inputs select the same MRN's variants for each associated TM number. An input
 #'   without identity columns is accepted only for a single-sample cohort.
 #'   Unmatched variants are ignored; samples without variants get an empty array.
+#'   Heme mode writes highlights.json. All full-mode runs generate summary tags
+#'   from direct events and include them in metadata.json and datafiles.json.
 #'   Worker failures fail the run; successfully written sample files remain.
+#'   Shared annotations are read once when shared by sample; sample_pattern
+#'   applies to annotation IDs, joins use original VCF coordinates when present,
+#'   and raw annotation values are not reinterpreted.
 #' @return Invisibly, a data.table of metadata in cohort order.
 #' @export
-lift_cli <- function(cohort, direct_input, output_data_dir, mc.cores = 1L,
+lift_cli <- function(cohort, direct_input = NULL, output_data_dir, mc.cores = 1L,
                      sample_column = NULL, patient_column = NULL, schema = NULL,
                      metadata_args = list(), sample_pattern = NULL,
                      show_all_tags = FALSE, show_all_small_muts_tags = FALSE,
                      show_all_cna_tags = FALSE, show_all_svs_tags = FALSE,
                      annotations = list(), tier = NULL,
-                     cohort_metadata = list(), cohort_direct_schema = NULL) {
+                     cohort_metadata = list(), cohort_direct_schema = NULL,
+                     metadata_only = FALSE, metadata_policy = "right_fill",
+                     metadata_policy_schema = NULL) {
+  if (!is.logical(metadata_only) || length(metadata_only) != 1L || is.na(metadata_only)) {
+    stop("metadata_only must be TRUE or FALSE")
+  }
   scalar_name <- function(x) is.character(x) && length(x) == 1L &&
     !is.na(x) && nzchar(x)
-  if (!is.null(tier) && (!scalar_name(tier) || tier != "myeloseqer")) {
+  if (!metadata_only && !is.null(tier) && (!scalar_name(tier) || tier != "myeloseqer")) {
     stop("tier must be NULL or 'myeloseqer'")
   }
   post_hoc_modification <- if (is.null(tier)) NULL else post_hoc_myeloseqer
@@ -123,12 +145,39 @@ lift_cli <- function(cohort, direct_input, output_data_dir, mc.cores = 1L,
     stop("metadata_args must be a named list")
   }
   metadata_columns <- setdiff(names(formals(create_metadata)),
-    c("pair", "direct_input", "direct_schema"))
+    c("pair", "direct_input", "direct_schema", "existing_metadata", "metadata_policy",
+      "metadata_policy_schema", "metadata_only"))
   unknown <- setdiff(names(metadata_args), metadata_columns)
   if (length(unknown)) stop("Unknown metadata arguments: ", paste(unknown, collapse = ", "))
   metadata_defaults <- utils::modifyList(list(cohort_type = "tumor_only",
     seqnames_genome_width_or_genome_length = NULL), metadata_args, keep.null = TRUE)
   metadata_columns <- intersect(metadata_columns, names(cohort))
+
+  if (metadata_only) {
+    unused <- c(
+      if (!is.null(direct_input)) "direct_input",
+      if (!is.null(schema)) "schema",
+      if (!is.null(sample_column)) "sample_column",
+      if (!is.null(patient_column)) "patient_column",
+      if (!is.null(sample_pattern)) "sample_pattern",
+      if (length(annotations)) "annotations",
+      if (!is.null(tier)) "tier",
+      if (!identical(show_all_tags, FALSE)) "show_all_tags",
+      if (!identical(show_all_small_muts_tags, FALSE)) "show_all_small_muts_tags",
+      if (!identical(show_all_cna_tags, FALSE)) "show_all_cna_tags",
+      if (!identical(show_all_svs_tags, FALSE)) "show_all_svs_tags",
+      if (length(metadata_args)) "metadata_args")
+    if (length(unused)) {
+      stop("These options are not supported in metadata-only mode: ",
+        paste(unused, collapse = ", "))
+    }
+    return(invisible(.lift_metadata_only(cohort, prepared, output_data_dir, mc.cores,
+      metadata_policy, metadata_policy_schema)))
+  }
+  if (is.null(direct_input)) stop("direct_input is required unless metadata_only = TRUE")
+  if (!identical(metadata_policy, "right_fill") || !is.null(metadata_policy_schema)) {
+    stop("metadata_policy and metadata_policy_schema are only supported in metadata-only mode")
+  }
 
   # Parse once before forking; workers inherit the table via copy-on-write.
   schema <- .event_schema_mapping(schema)
@@ -452,8 +501,9 @@ register_direct_dataset <- function(path, cohort_name, output_data_dir) {
 #' @export
 lift_cli_main <- function(args = commandArgs(trailingOnly = TRUE)) {
   usage <- paste(
-    "Usage: Rscript R/lift_cli.R --cohort cohort.tsv --direct-input variants.tsv",
+    "Usage: Rscript R/lift_cli.R --cohort cohort.tsv [--direct-input variants.tsv]",
     "       --output-data-prefix output --cohort-name NAME [--datasets-json path1,path2,...]",
+    "       [--metadata-only] [--metadata-policy right_fill] [--metadata-policy-schema JSON]",
     "       [--mc-cores 1] [--sample-column TM]",
     "       [--patient-column MRN] [--event-schema events.json]",
     "       [--metadata-args metadata.json]",
@@ -468,7 +518,11 @@ lift_cli_main <- function(args = commandArgs(trailingOnly = TRUE)) {
     "       [--show-all-cna-tags] [--show-all-svs-tags]",
     "",
     "Cohort requires sample (TM number) and patient (MRN) columns.",
-    "One core runs one sample through direct events, heme highlights, summary, and metadata.",
+    "Default mode runs direct events, heme highlights, summary, and metadata.",
+    "Metadata-only mode updates metadata.json without reading variants or changing event files.",
+    "Metadata-only mode rejects event options, --metadata-args, and --cohort-type; direct-input is optional.",
+    "Metadata policy is left, right, left_fill, right_fill, or scratch; scratch replaces metadata fields only.",
+    "Metadata policy schema is a JSON dotted-path mapping (inline JSON or file path).",
     "Metadata arguments are a JSON object; matching cohort columns override them.",
     "Cohort metadata sources join on canonical IDs or sample/patient aliases.",
     sep = "\n")
@@ -478,8 +532,9 @@ lift_cli_main <- function(args = commandArgs(trailingOnly = TRUE)) {
   }
   options <- c("cohort", "direct-input", "output-data-prefix", "cohort-name", "datasets-json", "mc-cores",
     "sample-column", "patient-column", "event-schema", "metadata-args", "sample-pattern", "source-dir", "cohort-type",
+    "metadata-policy", "metadata-policy-schema",
     "input", "schema", "tier", "cohort_metadata_input", "cohort_metadata_schema", "cohort_direct_schema")
-  flags <- c("show-all-tags", "show-all-small-muts-tags", "show-all-cna-tags", "show-all-svs-tags")
+  flags <- c("metadata-only", "show-all-tags", "show-all-small-muts-tags", "show-all-cna-tags", "show-all-svs-tags")
   parsed <- list()
   annotations <- list()
   pending_input <- NULL
@@ -531,7 +586,9 @@ lift_cli_main <- function(args = commandArgs(trailingOnly = TRUE)) {
   if (!is.null(pending_cohort_metadata_input)) {
     stop("Each --cohort_metadata_input requires --cohort_metadata_schema")
   }
-  required <- c("cohort", "direct-input", "output-data-prefix", "cohort-name")
+  metadata_only <- isTRUE(parsed[["metadata-only"]])
+  required <- c("cohort", "output-data-prefix", "cohort-name")
+  if (!metadata_only) required <- c(required, "direct-input")
   missing <- setdiff(required, names(parsed))
   if (length(missing)) stop("Missing options: --", paste(missing, collapse = ", --"), "\n", usage)
   cohort_name <- parsed[["cohort-name"]]
@@ -555,6 +612,12 @@ lift_cli_main <- function(args = commandArgs(trailingOnly = TRUE)) {
       paste(dataset_paths[invalid], collapse = ", "))
     dataset_paths <- unique(normalizePath(dataset_paths, mustWork = TRUE))
   }
+  if (metadata_only && !is.null(parsed[["metadata-args"]])) {
+    stop("--metadata-args is not supported in metadata-only mode")
+  }
+  if (metadata_only && !is.null(parsed[["cohort-type"]])) {
+    stop("--cohort-type is not supported in metadata-only mode")
+  }
   metadata_args <- if (is.null(parsed[["metadata-args"]])) list() else
     jsonlite::fromJSON(parsed[["metadata-args"]], simplifyVector = TRUE)
   if (!is.null(parsed[["cohort-type"]])) {
@@ -562,6 +625,14 @@ lift_cli_main <- function(args = commandArgs(trailingOnly = TRUE)) {
       stop("--cohort-type must be heme, tumor_only, or paired")
     }
     metadata_args$cohort_type <- parsed[["cohort-type"]]
+  }
+  policy_schema <- parsed[["metadata-policy-schema"]]
+  if (!is.null(policy_schema)) {
+    if (grepl("^\\s*\\{", policy_schema) || grepl("^\\s*\\[", policy_schema)) {
+      policy_schema <- jsonlite::fromJSON(policy_schema, simplifyVector = FALSE)
+    } else {
+      policy_schema <- jsonlite::fromJSON(path.expand(policy_schema), simplifyVector = FALSE)
+    }
   }
   metadata <- lift_cli(cohort = parsed$cohort, direct_input = parsed[["direct-input"]],
     output_data_dir = output_data_dir,
@@ -574,7 +645,9 @@ lift_cli_main <- function(args = commandArgs(trailingOnly = TRUE)) {
     show_all_small_muts_tags = isTRUE(parsed[["show-all-small-muts-tags"]]),
     show_all_cna_tags = isTRUE(parsed[["show-all-cna-tags"]]),
     show_all_svs_tags = isTRUE(parsed[["show-all-svs-tags"]]),
-    cohort_metadata = cohort_metadata, cohort_direct_schema = parsed[["cohort_direct_schema"]])
+    cohort_metadata = cohort_metadata, cohort_direct_schema = parsed[["cohort_direct_schema"]],
+    metadata_only = metadata_only, metadata_policy = if (is.null(parsed[["metadata-policy"]])) "right_fill" else parsed[["metadata-policy"]],
+    metadata_policy_schema = policy_schema)
   for (dataset_path in dataset_paths) {
     register_direct_dataset(dataset_path, cohort_name, output_data_dir)
   }

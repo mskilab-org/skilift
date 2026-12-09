@@ -792,6 +792,59 @@ the original cohort and metadata-source pairs with:
 The R equivalents are `lift_cli(cohort_metadata = list(list(input = ..., schema = ...)),
 cohort_direct_schema = ...)` and `create_metadata(direct_input = ..., direct_schema = ...)`.
 
+### Update metadata without rerunning variants
+
+Use `--metadata-only` against an existing cohort output directory. No variant input,
+tiering, annotation, highlights, or summary generation runs:
+
+```bash
+Rscript "$repo/R/lift_cli.R" --source-dir "$repo" \
+  --metadata-only \
+  --cohort "$base/cohort.tsv" \
+  --cohort_metadata_input "$base/qc/batch_qc.csv" \
+  --cohort_metadata_schema "$repo/batch_qc.schema.json" \
+  --output-data-prefix "$output_prefix" \
+  --cohort-name "$cohort_name" \
+  --metadata-policy right_fill \
+  --mc-cores 13
+```
+
+Alternatively supply `--cohort_direct_schema` with metadata columns already on the
+cohort. Each selected sample must have an existing `metadata.json` and a matching
+record in `datafiles.json`. Canonical pair/sample/patient identities must agree.
+Other cohort members, event files, highlights, summaries, and unrelated metadata
+fields are retained. Specified schema QC rules replace `qcMetrics` after merging;
+without rules the existing flags remain unchanged.
+
+`--metadata-policy` controls existing metadata (left) versus incoming fields (right):
+
+| Policy | Common fields |
+| --- | --- |
+| `right_fill` (default) | Incoming value; existing value fills incoming null/NA/NaN |
+| `left_fill` | Existing value; incoming value fills existing null/NA/NaN |
+| `left` | Existing value, including null; add fields absent from existing metadata |
+| `right` | Incoming value, including null; retain unrelated existing fields |
+| `scratch` | Discard existing metadata entirely; build only from the supplied fields |
+
+Nested objects merge at leaf fields. Arrays are replaced as values, not merged by
+position. Blank strings, zero and false are values, not missing. Per-field overrides
+are supplied with `--metadata-policy-schema policies.json`, a dotted-path mapping
+such as `{"coverage_qc.on_target":"left","coverage_qc.mean_depth":"right"}`.
+These policies are separate from input-to-cohort `common_columns` join policies.
+
+All selected records are validated and computed before publication. Each JSON and
+replay artifact is replaced atomically in its own directory; the group of files is
+not a cross-file transaction. A per-user cohort lock prevents concurrent updates
+by this mode; do not run a full lift or another writer against the same cohort
+concurrently. Existing file modes are retained; atomic replacement needs writable
+parent directories and replaces the file inode. Updates also emit
+`output_cohort.tsv` and `output.schema.json` for replay with `--metadata-only`.
+
+The R API is `create_metadata(existing_metadata = ..., metadata_only = TRUE,
+metadata_policy = "right_fill", metadata_policy_schema = ..., direct_input = ...,
+direct_schema = ...)`. `existing_metadata` accepts a JSON path, one-row table, or
+named metadata object. Normal creation without existing metadata remains unchanged.
+
 Optional `--datasets-json /path/to/datasets.json,/another/path/datasets.json`
 registers the cohort in every supplied catalog after a successful lift. Whitespace
 around paths is trimmed; empty entries are rejected and duplicate resolved paths

@@ -1662,6 +1662,13 @@ add_msisensor_score <- function(metadata, msisensorpro) {
 #' @param qc_sample_key Record key in qc_merged; defaults to pair.
 #' @param direct_input Optional one-row data frame or named list of direct metadata.
 #' @param direct_schema Optional schema describing direct metadata fields and QC flags.
+#' @param existing_metadata Existing metadata object, one-row table, or JSON file path.
+#' @param metadata_policy How existing and incoming values are reconciled: left,
+#'   right, left_fill, right_fill, or scratch.
+#' @param metadata_policy_schema Optional named mapping of dotted metadata paths
+#'   to left, right, left_fill, or right_fill policies.
+#' @param metadata_only If TRUE, skip derivation from legacy files and update
+#'   only existing metadata using direct_input and added_field_values.
 #' @return A data.table containing the metadata for a single sample pair.
 #' @export
 create_metadata <- function(
@@ -1711,8 +1718,62 @@ create_metadata <- function(
     qc_merged = NULL,
     qc_sample_key = pair,
     direct_input = NULL,
-    direct_schema = NULL
+    direct_schema = NULL,
+    existing_metadata = NULL,
+    metadata_policy = "right_fill",
+    metadata_policy_schema = NULL,
+    metadata_only = FALSE
 ) {
+    if (!identical(metadata_only, FALSE) && !identical(metadata_only, TRUE)) {
+        stop("metadata_only must be TRUE or FALSE")
+    }
+    if (!is.null(existing_metadata)) .metadata_policy(metadata_policy, metadata_policy_schema)
+
+    if (metadata_only) {
+        if (!is.character(pair) || length(pair) != 1L || is.na(pair) || !nzchar(pair)) {
+            stop("pair must be a non-empty character string")
+        }
+        existing <- .metadata_existing_object(existing_metadata, pair = pair)
+        incoming <- list()
+        if (!is.null(added_field_values)) {
+            if (is.data.frame(added_field_values)) {
+                if (nrow(added_field_values) != 1L) stop("added_field_values must contain exactly one row")
+                added <- lapply(added_field_values, function(column) column[[1L]])
+            } else if (is.list(added_field_values) &&
+                       (!length(added_field_values) || !is.null(names(added_field_values)))) {
+                added <- added_field_values
+            } else {
+                stop("added_field_values must be a named list or one-row table")
+            }
+            if (length(added) && (is.null(names(added)) || anyNA(names(added)) ||
+                any(!nzchar(names(added))) || anyDuplicated(names(added)))) {
+                stop("added_field_values must have unique non-empty field names")
+            }
+            if (any(names(added) %in% c("pair", "sample", "patient", "sample_alias", "patient_alias"))) {
+                stop("Direct metadata cannot overwrite cohort identity")
+            }
+            incoming <- added
+        }
+        direct_qc_flags <- list()
+        if (!is.null(direct_input)) {
+            projected <- .metadata_project(direct_input, direct_schema)
+            incoming <- .metadata_merge_objects(incoming, projected, "right")
+            direct_qc_flags <- .metadata_schema(direct_schema)$qc_flags
+        } else if (!is.null(direct_schema)) {
+            direct_qc_flags <- .metadata_schema(direct_schema)$qc_flags
+        }
+        policy <- .metadata_policy(metadata_policy, metadata_policy_schema)
+        current <- .metadata_merge_objects(existing, incoming, policy$policy, policy$schema)
+        if (length(direct_qc_flags)) {
+            current <- .metadata_schema_qc(current, direct_qc_flags)
+        }
+        if (!"pair" %in% names(current)) current$pair <- pair
+        if (!identical(as.character(current$pair), as.character(pair))) {
+            stop("Metadata pair does not match requested pair")
+        }
+        return(.metadata_object_table(current))
+    }
+
     # Initialize metadata with all possible columns
     metadata <- initialize_metadata_columns(pair)
     # change NA to NULL
@@ -1852,6 +1913,19 @@ create_metadata <- function(
                 data.table::set(metadata, j = nm, value = cell)
             }
         }
+    }
+    if (!is.null(existing_metadata)) {
+        existing <- .metadata_existing_object(existing_metadata, pair = pair)
+        current <- .metadata_merge_objects(existing, .metadata_table_object(metadata),
+            metadata_policy, metadata_policy_schema)
+        current$pair <- pair
+        if (length(direct_qc_flags)) {
+            current <- .metadata_schema_qc(current, direct_qc_flags)
+        } else {
+            flagged <- process_qc_flag(current, qc_flags_config)
+            current$qcMetrics <- flagged$qcMetrics[[1L]]
+        }
+        return(.metadata_object_table(current))
     }
     if (!is.null(direct_qc_flags) && length(direct_qc_flags)) {
         get_path <- function(x, path) {

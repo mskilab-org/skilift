@@ -51,7 +51,11 @@ create_metadata(
   qc_merged = NULL,
   qc_sample_key = pair,
   direct_input = NULL,
-  direct_schema = NULL
+  direct_schema = NULL,
+  existing_metadata = NULL,
+  metadata_policy = "right_fill",
+  metadata_policy_schema = NULL,
+  metadata_only = FALSE
 )
 }
 \arguments{
@@ -114,6 +118,15 @@ legacy metadata behavior is unchanged.}
 \item{direct_input}{Optional one-row data frame or named list of direct metadata.}
 
 \item{direct_schema}{Optional schema describing direct metadata fields and QC flags.}
+
+\item{existing_metadata}{Existing JSON path, one-row table, or named metadata object.}
+
+\item{metadata_policy}{Existing/incoming field policy: left, right, left_fill,
+right_fill (default), or scratch (discard existing metadata).}
+
+\item{metadata_policy_schema}{Named dotted field-path overrides for the four merge policies.}
+
+\item{metadata_only}{Skip all derived calculations and update only supplied direct fields.}
 
 
 \item{wgs_metrics}{Path to the wgs_metrics file.}

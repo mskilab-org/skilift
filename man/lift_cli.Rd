@@ -6,7 +6,7 @@
 \usage{
 lift_cli(
   cohort,
-  direct_input,
+  direct_input = NULL,
   output_data_dir,
   mc.cores = 1L,
   sample_column = NULL,
@@ -21,7 +21,10 @@ lift_cli(
   annotations = list(),
   tier = NULL,
   cohort_metadata = list(),
-  cohort_direct_schema = NULL
+  cohort_direct_schema = NULL,
+  metadata_only = FALSE,
+  metadata_policy = "right_fill",
+  metadata_policy_schema = NULL
 )
 }
 \arguments{
@@ -38,15 +41,21 @@ descriptor list). Inputs join by canonical sample ID or sample_alias.}
 cohort. Projected cohort metadata is written to output_cohort.tsv with a
 replayable output.schema.json.}
 \item{direct_input}{Variant input accepted by read_any_variants(). Tabular
-files preserve leading zeros in identifiers.}
-\item{output_data_dir}{Output directory; each sample gets filtered.events.json
-and metadata.json. datafiles.json contains this run's metadata in cohort order.}
-\item{mc.cores}{Maximum concurrent samples (default 1). Each worker runs both
-creation functions sequentially, without nested parallelism.}
+files preserve leading zeros in identifiers; omit only when metadata_only is TRUE.}
+\item{output_data_dir}{Output directory. Each sample gets metadata.json and, in
+full mode, filtered.events.json. datafiles.json contains run metadata in cohort order.}
+\item{mc.cores}{Maximum concurrent samples (default 1).}
 \item{sample_column}{Variant column matching cohort$sample. Defaults to a
 schema field mapped to sample, or the literal sample column when present.}
 \item{patient_column}{Variant column matching cohort$patient. Defaults to a
 schema field mapped to patient, or the literal patient column when present.}
+\item{metadata_only}{When TRUE, update metadata.json and cohort outputs only;
+event files are not created or changed. direct_input is not allowed.}
+\item{metadata_policy}{Metadata merge policy in metadata-only mode: left, right,
+left_fill, right_fill, or scratch. scratch discards prior metadata fields only;
+event files remain untouched.}
+\item{metadata_policy_schema}{Optional named dotted-path mapping of metadata
+fields to left, right, left_fill, or right_fill overrides.}
 \item{schema}{Input-to-event schema accepted by create_filtered_events_direct().}
 \item{metadata_args}{Named list of common create_metadata() arguments.
 Defaults to tumor_only mode and no assumed genome length. pair is always
@@ -78,11 +87,18 @@ before JSON writing, highlights, and summary generation.}
 \value{Invisibly, a data.table of metadata in cohort order.}
 \description{Lift direct variants sample by sample}
 \details{
-When both identity columns are present, both must match. Patient-only
-inputs select the same MRN's variants for each associated TM number. An input
-without identity columns is accepted only for a single-sample cohort.
-Unmatched variants are ignored; samples without variants get an empty array.
-Heme mode writes highlights.json. All modes generate summary tags from the
+Metadata-only mode updates metadata.json and cohort outputs without loading
+variants or changing filtered.events.json. The scratch policy is destructive
+to metadata fields only. Event-related options, metadata_args, and --cohort-type
+are rejected in that mode. The CLI accepts --metadata-only, --metadata-policy
+VALUE, and --metadata-policy-schema JSON; the schema value may be inline JSON
+or a file path. In full mode direct_input is required and nondefault metadata
+policies are rejected.
+When both identity columns are present, both must match. Patient-only inputs
+select the same MRN's variants for each associated TM number. An input without
+identity columns is accepted only for a single-sample cohort. Unmatched
+variants are ignored; samples without variants get an empty array. Heme mode
+writes highlights.json. All full-mode runs generate summary tags from the
 direct event table and include them in metadata.json and datafiles.json.
 Worker failures fail the run; successfully written sample files remain.
 Shared annotation files are read once and selected by sample_column; when
