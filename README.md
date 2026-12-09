@@ -451,6 +451,22 @@ With the default suffix policy, `effect_description` retains its existing
 special handling: non-empty right text replaces left text without suffixes.
 An explicit left/right/fill policy applies to it like any other common column.
 
+For example:
+
+```R
+Skilift::left_join_events(
+  left, right,
+  common_columns = "left",
+  common_columns_schema = c(
+    score = "right_fill",
+    gene = "right",
+    confidence = "suffix"
+  )
+)
+```
+
+The above will enforce that any common columns shared between the two will use the left table values as is (both non-NA and NA values). But the schema will allow overriding this behavior on a column by column basis. "right_fill" will take the values from the "right" table, but fill in NA values from the left for any shared rows.
+
 Shared MAFs are parsed once and subset by sample before joining. `{sample}` paths
 use the exact cohort sample ID. Shared VCFs without a sample column are site
 databases; use per-sample paths or `sample_column` for sample-specific payloads.
