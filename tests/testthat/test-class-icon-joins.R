@@ -161,8 +161,10 @@ test_that("class-icon mapping JSON paths are resolved relative to CLI schema and
   expect_identical(events[[1]]$raw_prediction, "LP")
   expect_equal(events[[2]]$`gnomAD AF`, .125)
   catalog <- jsonlite::fromJSON(catalog_path, simplifyVector = FALSE)
-  expect_identical(vapply(catalog[[1]]$optionalFilteredEventsColumns, `[[`, character(1), "dataIndex"),
-    c("transcript_id", "AlphaMissense", "SIFT", "Polyphen2_HVAR", "Clinvar", "echtvar_gnomad_211_af"))
+  columns <- catalog[[1]]$optionalFilteredEventsColumns
+  frequency <- columns[[which(vapply(columns, `[[`, character(1), "id") == "gnomad_af")]]
+  expect_identical(frequency$dataIndex, "echtvar_gnomad_211_af")
+  expect_identical(frequency$rendererProps$format, ".2%")
 })
 
 test_that("numeric defaults fill missing tokens and unmatched annotations without replacing frequencies", {

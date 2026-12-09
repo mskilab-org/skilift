@@ -49,7 +49,9 @@ create_metadata(
   qc_flags_config = NULL,
   added_field_values = NULL,
   qc_merged = NULL,
-  qc_sample_key = pair
+  qc_sample_key = pair,
+  direct_input = NULL,
+  direct_schema = NULL
 )
 }
 \arguments{
@@ -109,6 +111,10 @@ create_metadata(
 legacy metadata behavior is unchanged.}
 
 \item{qc_sample_key}{Record key in qc_merged; defaults to pair.}
+\item{direct_input}{Optional one-row data frame or named list of direct metadata.}
+
+\item{direct_schema}{Optional schema describing direct metadata fields and QC flags.}
+
 
 \item{wgs_metrics}{Path to the wgs_metrics file.}
 

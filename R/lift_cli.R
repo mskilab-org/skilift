@@ -6,6 +6,12 @@
 #'   on the same row; outputs always retain canonical sample and patient IDs.
 #'   Optional columns named like create_metadata() arguments supply per-sample
 #'   metadata, overriding metadata_args when non-missing.
+#' @param cohort_metadata Ordered list of arbitrary cohort metadata sources. Each
+#'   source is a list with input (file path or table) and schema (path, inline
+#'   JSON, or descriptor list). Inputs join by canonical sample ID or sample_alias.
+#' @param cohort_direct_schema Optional schema for direct metadata columns on the
+#'   cohort itself. Projected cohort metadata is written to output_cohort.tsv
+#'   with a replayable output.schema.json.
 #' @param direct_input Variant input accepted by read_any_variants(). Tabular
 #'   files preserve leading zeros in identifiers.
 #' @param output_data_dir Output directory; each sample gets filtered.events.json
@@ -56,7 +62,8 @@ lift_cli <- function(cohort, direct_input, output_data_dir, mc.cores = 1L,
                      metadata_args = list(), sample_pattern = NULL,
                      show_all_tags = FALSE, show_all_small_muts_tags = FALSE,
                      show_all_cna_tags = FALSE, show_all_svs_tags = FALSE,
-                     annotations = list(), tier = NULL) {
+                     annotations = list(), tier = NULL,
+                     cohort_metadata = list(), cohort_direct_schema = NULL) {
   scalar_name <- function(x) is.character(x) && length(x) == 1L &&
     !is.na(x) && nzchar(x)
   if (!is.null(tier) && (!scalar_name(tier) || tier != "myeloseqer")) {
@@ -66,8 +73,12 @@ lift_cli <- function(cohort, direct_input, output_data_dir, mc.cores = 1L,
   if (is.character(cohort) && scalar_name(cohort)) {
     identity_fields <- intersect(c("sample", "patient", "sample_alias", "patient_alias"),
       names(data.table::fread(file = path.expand(cohort), nrows = 0L, check.names = FALSE)))
-    cohort <- data.table::fread(file = path.expand(cohort), keepLeadingZeros = TRUE,
-      colClasses = list(character = identity_fields), check.names = FALSE)
+    cohort <- if (is.null(cohort_direct_schema)) {
+      data.table::fread(file = path.expand(cohort), keepLeadingZeros = TRUE,
+        colClasses = list(character = identity_fields), check.names = FALSE)
+    } else data.table::as.data.table(utils::read.delim(path.expand(cohort),
+      colClasses = "character", check.names = FALSE, na.strings = "\\N",
+      quote = "\"", comment.char = "", stringsAsFactors = FALSE))
   } else if (data.table::is.data.table(cohort)) {
     cohort <- data.table::copy(cohort)
   } else if (is.data.frame(cohort)) {
@@ -94,6 +105,8 @@ lift_cli <- function(cohort, direct_input, output_data_dir, mc.cores = 1L,
     stop("Cohort sample identifiers must be safe directory names")
   }
   identity_maps <- lapply(c("sample", "patient"), function(field) .cli_identity_map(cohort, field))
+  prepared <- .prepare_cohort_metadata(cohort, cohort_metadata, cohort_direct_schema)
+  cohort <- prepared$cohort
   names(identity_maps) <- c("sample", "patient")
   if (!is.numeric(mc.cores) || length(mc.cores) != 1L || is.na(mc.cores) ||
       !is.finite(mc.cores) || mc.cores < 1 || mc.cores != floor(mc.cores) ||
@@ -109,7 +122,8 @@ lift_cli <- function(cohort, direct_input, output_data_dir, mc.cores = 1L,
        any(!nzchar(names(metadata_args))) || anyDuplicated(names(metadata_args))))) {
     stop("metadata_args must be a named list")
   }
-  metadata_columns <- setdiff(names(formals(create_metadata)), "pair")
+  metadata_columns <- setdiff(names(formals(create_metadata)),
+    c("pair", "direct_input", "direct_schema"))
   unknown <- setdiff(names(metadata_args), metadata_columns)
   if (length(unknown)) stop("Unknown metadata arguments: ", paste(unknown, collapse = ", "))
   metadata_defaults <- utils::modifyList(list(cohort_type = "tumor_only",
@@ -210,7 +224,10 @@ lift_cli <- function(cohort, direct_input, output_data_dir, mc.cores = 1L,
       cohorttuple = row, show_all_tags = show_all_tags,
       show_all_small_muts_tags = show_all_small_muts_tags,
       show_all_cna_tags = show_all_cna_tags, show_all_svs_tags = show_all_svs_tags)
-    metadata <- do.call(create_metadata, c(list(pair = sample), args))
+    direct_args <- if (length(prepared$schema$columns) || length(prepared$schema$qc_flags)) {
+      list(direct_input = cohort[i], direct_schema = prepared$schema)
+    } else list()
+    metadata <- do.call(create_metadata, c(list(pair = sample), direct_args, args))
     data.table::set(metadata, j = "sample", value = sample)
     data.table::set(metadata, j = "patient", value = cohort$patient[i])
     jsonlite::write_json(metadata, file.path(sample_dir, "metadata.json"),
@@ -228,6 +245,7 @@ lift_cli <- function(cohort, direct_input, output_data_dir, mc.cores = 1L,
   metadata <- data.table::rbindlist(metadata, fill = TRUE)
   jsonlite::write_json(metadata, file.path(output_data_dir, "datafiles.json"),
     dataframe = "rows", auto_unbox = TRUE, pretty = TRUE, null = "null", na = "null")
+  .write_cohort_metadata(prepared, output_data_dir)
   invisible(metadata)
 }
 
@@ -440,6 +458,8 @@ lift_cli_main <- function(args = commandArgs(trailingOnly = TRUE)) {
     "       [--patient-column MRN] [--event-schema events.json]",
     "       [--metadata-args metadata.json]",
     "       [--input annotations.maf --schema annotation.json] ...",
+    "       [--cohort_metadata_input metadata.tsv --cohort_metadata_schema schema.json] ...",
+    "       [--cohort_direct_schema schema.json]",
     "       [--cohort-type heme|tumor_only|paired]",
     "       [--tier myeloseqer]",
     "       [--source-dir path/to/Skilift-checkout]",
@@ -450,6 +470,7 @@ lift_cli_main <- function(args = commandArgs(trailingOnly = TRUE)) {
     "Cohort requires sample (TM number) and patient (MRN) columns.",
     "One core runs one sample through direct events, heme highlights, summary, and metadata.",
     "Metadata arguments are a JSON object; matching cohort columns override them.",
+    "Cohort metadata sources join on canonical IDs or sample/patient aliases.",
     sep = "\n")
   if (any(args %in% c("--help", "-h"))) {
     cat(usage, "\n", sep = "")
@@ -457,24 +478,41 @@ lift_cli_main <- function(args = commandArgs(trailingOnly = TRUE)) {
   }
   options <- c("cohort", "direct-input", "output-data-prefix", "cohort-name", "datasets-json", "mc-cores",
     "sample-column", "patient-column", "event-schema", "metadata-args", "sample-pattern", "source-dir", "cohort-type",
-    "input", "schema", "tier")
+    "input", "schema", "tier", "cohort_metadata_input", "cohort_metadata_schema", "cohort_direct_schema")
   flags <- c("show-all-tags", "show-all-small-muts-tags", "show-all-cna-tags", "show-all-svs-tags")
   parsed <- list()
   annotations <- list()
   pending_input <- NULL
+  cohort_metadata <- list()
+  pending_cohort_metadata_input <- NULL
   i <- 1L
   while (i <= length(args)) {
     name <- sub("^--", "", args[i])
+    name <- switch(name, "cohort-metadata-input" = "cohort_metadata_input",
+      "cohort-metadata-schema" = "cohort_metadata_schema",
+      "cohort-direct-schema" = "cohort_direct_schema", name)
     if (!startsWith(args[i], "--") || !name %in% c(options, flags)) stop("Unknown option: ", args[i])
     if (!is.null(pending_input) && name != "schema") stop("Each --input must be immediately followed by --schema")
-    if (name %in% c("input", "schema")) {
+    if (!is.null(pending_cohort_metadata_input) && name != "cohort_metadata_schema") {
+      stop("Each --cohort_metadata_input must be immediately followed by --cohort_metadata_schema")
+    }
+    if (name %in% c("input", "schema", "cohort_metadata_input", "cohort_metadata_schema")) {
       if (i == length(args) || startsWith(args[i + 1L], "--")) stop("Missing value for --", name)
       if (name == "input") {
         pending_input <- args[i + 1L]
-      } else {
+      } else if (name == "schema") {
         if (is.null(pending_input)) stop("--schema requires a preceding --input; use --event-schema for direct events")
         annotations[[length(annotations) + 1L]] <- list(input = pending_input, schema = args[i + 1L])
         pending_input <- NULL
+      } else if (name == "cohort_metadata_input") {
+        pending_cohort_metadata_input <- args[i + 1L]
+      } else {
+        if (is.null(pending_cohort_metadata_input)) {
+          stop("--cohort_metadata_schema requires a preceding --cohort_metadata_input")
+        }
+        cohort_metadata[[length(cohort_metadata) + 1L]] <- list(
+          input = pending_cohort_metadata_input, schema = args[i + 1L])
+        pending_cohort_metadata_input <- NULL
       }
       i <- i + 2L
       next
@@ -490,6 +528,9 @@ lift_cli_main <- function(args = commandArgs(trailingOnly = TRUE)) {
     i <- i + 2L
   }
   if (!is.null(pending_input)) stop("Each --input requires --schema")
+  if (!is.null(pending_cohort_metadata_input)) {
+    stop("Each --cohort_metadata_input requires --cohort_metadata_schema")
+  }
   required <- c("cohort", "direct-input", "output-data-prefix", "cohort-name")
   missing <- setdiff(required, names(parsed))
   if (length(missing)) stop("Missing options: --", paste(missing, collapse = ", --"), "\n", usage)
@@ -532,7 +573,8 @@ lift_cli_main <- function(args = commandArgs(trailingOnly = TRUE)) {
     show_all_tags = isTRUE(parsed[["show-all-tags"]]),
     show_all_small_muts_tags = isTRUE(parsed[["show-all-small-muts-tags"]]),
     show_all_cna_tags = isTRUE(parsed[["show-all-cna-tags"]]),
-    show_all_svs_tags = isTRUE(parsed[["show-all-svs-tags"]]))
+    show_all_svs_tags = isTRUE(parsed[["show-all-svs-tags"]]),
+    cohort_metadata = cohort_metadata, cohort_direct_schema = parsed[["cohort_direct_schema"]])
   for (dataset_path in dataset_paths) {
     register_direct_dataset(dataset_path, cohort_name, output_data_dir)
   }

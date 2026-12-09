@@ -1,0 +1,37 @@
+test_that("metadata schema joins alias keys and ignores missing or unmatched identities", {
+  cohort <- data.table::data.table(sample = c("001", "002"), patient = c("01", "02"), sample_alias = c("A1", "A2"))
+  input <- data.frame(sample_alias = c("A2", NA, ".", ""), score = c(2, 9, 9, 9))
+  prepared <- Skilift:::.prepare_cohort_metadata(cohort, list(list(input = input, schema = list(score = "score"))))
+  expect_equal(prepared$cohort$score, c(NA_real_, 2))
+  directory <- tempfile()
+  dir.create(directory)
+  on.exit(unlink(directory, recursive = TRUE))
+  path <- file.path(directory, "input.tsv")
+  writeLines(c("sample\tscore", "001\t3", "002\t4"), path)
+  prepared <- Skilift:::.prepare_cohort_metadata(cohort, list(list(input = path, schema = list(score = "score"))))
+  expect_equal(prepared$cohort$score, c(3, 4))
+  direct <- Skilift:::.prepare_cohort_metadata(data.table::data.table(sample = "S", patient = "P", a = 1, b = 2),
+    direct_schema = list(columns = list(a = "b", b = "c")))
+  expect_equal(direct$cohort$b, 1)
+  expect_equal(direct$cohort$c, 2)
+})
+
+test_that("metadata schemas reject conflicting or unsafe definitions", {
+  expect_error(Skilift:::.metadata_schema(list(columns = list(a = "same", b = "same"))), "unique")
+  expect_error(Skilift:::.metadata_schema(list(qc_flags = list(list(field = "x", title = "X", operator = "system", threshold = 1)), columns = list())), "qc_flags")
+  expect_error(Skilift:::.metadata_project(list(n = "1.5"), list(columns = list(n = list(column = "n", type = "integer")))), "Non-integer")
+  expect_error(Skilift:::.metadata_project(list(n = "Inf"), list(columns = list(n = list(column = "n", type = "number")))), "Non-numeric")
+})
+
+test_that("metadata replay preserves blanks literal NA and missing values", {
+  cohort <- data.table::data.table(sample = c("S1", "S2", "S3"), patient = "P")
+  input <- data.frame(sample = cohort$sample, text = c("", "NA", NA_character_))
+  prepared <- Skilift:::.prepare_cohort_metadata(cohort, list(list(input = input, schema = list(text = "text"))))
+  directory <- tempfile()
+  dir.create(directory)
+  on.exit(unlink(directory, recursive = TRUE))
+  Skilift:::.write_cohort_metadata(prepared, directory)
+  table <- data.table::as.data.table(utils::read.delim(file.path(directory, "output_cohort.tsv"), colClasses = "character", check.names = FALSE, na.strings = "\\N"))
+  replay <- Skilift:::.prepare_cohort_metadata(table, direct_schema = file.path(directory, "output.schema.json"))
+  expect_identical(replay$cohort$text, c("", "NA", NA_character_))
+})

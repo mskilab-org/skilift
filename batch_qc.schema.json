@@ -1,0 +1,21 @@
+{
+  "sample_column": "sample_id",
+  "common_columns": "left_fill",
+  "columns": {
+    "coverage_qc": {
+      "mean_depth": {"column": "mean_depth", "type": "number", "missing": ["", "N/A", "NA"]},
+      "total_reads": {"column": "dna_Total number of Reads", "type": "integer", "missing": ["", "N/A", "NA"]},
+      "mean_read_length": {"column": "dna_Mean Read Length(AQ20)", "type": "number", "missing": ["", "N/A", "NA"]},
+      "uniformity": {"column": "uniformity", "type": "percentage", "missing": ["", "N/A", "NA"]},
+      "on_target": {"column": "on_target", "type": "percentage", "missing": ["", "N/A", "NA"]}
+    },
+    "tumor_median_coverage": {"column": "mean_depth", "type": "number", "missing": ["", "N/A", "NA"]}
+  },
+  "qc_flags": [
+    {"field": "coverage_qc.on_target", "operator": ">=", "threshold": 0.8, "title": "Percent on target", "label": "80%"},
+    {"field": "coverage_qc.mean_depth", "operator": ">=", "threshold": 500, "title": "Mean target depth", "label": "500X"},
+    {"field": "coverage_qc.uniformity", "operator": ">=", "threshold": 0.85, "title": "Uniformity of coverage", "label": "85%"},
+    {"field": "coverage_qc.total_reads", "operator": ">=", "threshold": 500000, "title": "Total reads", "label": "500k"},
+    {"field": "coverage_qc.mean_read_length", "operator": ">=", "threshold": 100, "title": "Mean read length", "label": "100 bp"}
+  ]
+}

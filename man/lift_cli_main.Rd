@@ -30,3 +30,7 @@ entries retain their display settings.}
 --schema JSON pairs, processed in order. --event-schema maps direct-input
 columns to event JSON fields. Annotation schemas accept file paths or inline
 JSON descriptors; see lift_cli for descriptor fields.}
+\details{Cohort metadata sources use repeated adjacent --cohort_metadata_input
+PATH --cohort_metadata_schema JSON pairs. Hyphenated aliases are accepted.
+--cohort_direct_schema may be supplied once. Their projected values are written
+to output_cohort.tsv with the replayable output.schema.json.}

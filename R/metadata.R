@@ -671,14 +671,12 @@ process_qc_flag = function(
     }
 
     check_field = function(list_like, field) {
-        val1 = list_like[[field]]
-        val2 = list_like$coverage_qc[[field]]
-        val3 = list_like$coverage_qc[[1]][[field]]
-        val = val1
-        if (is.null(val)) val = val2
-        if (is.null(val)) val = val3
-        if (is.null(val)) return(NA)
-        return(val)
+        value <- list_like[[field]]
+        coverage <- list_like$coverage_qc
+        if (is.list(coverage) && is.null(names(coverage)) && length(coverage) == 1L) coverage <- coverage[[1L]]
+        if (is.null(value) && is.list(coverage)) value <- coverage[[field]]
+        if (is.null(value)) return(NA)
+        value
     }
 
     flags_lst = list()
@@ -1662,6 +1660,8 @@ add_msisensor_score <- function(metadata, msisensorpro) {
 #' @param qc_merged Optional path to sample-keyed merged QC JSON. When omitted,
 #'   legacy metadata behavior is unchanged.
 #' @param qc_sample_key Record key in qc_merged; defaults to pair.
+#' @param direct_input Optional one-row data frame or named list of direct metadata.
+#' @param direct_schema Optional schema describing direct metadata fields and QC flags.
 #' @return A data.table containing the metadata for a single sample pair.
 #' @export
 create_metadata <- function(
@@ -1709,7 +1709,9 @@ create_metadata <- function(
     qc_flags_config = NULL,
     added_field_values = NULL,
     qc_merged = NULL,
-    qc_sample_key = pair
+    qc_sample_key = pair,
+    direct_input = NULL,
+    direct_schema = NULL
 ) {
     # Initialize metadata with all possible columns
     metadata <- initialize_metadata_columns(pair)
@@ -1810,15 +1812,6 @@ create_metadata <- function(
         metadata$visible <- FALSE
     }
 
-    if (!is.null(qc_merged) && length(qc_merged) == 1L && !is.na(qc_merged) && nzchar(qc_merged)) {
-        # Evaluate the unchanged flag rules on a list so a single flag cannot
-        # be flattened by data.table's single-column replacement semantics.
-        flagged <- process_qc_flag(as.list(metadata), qc_flags_config)
-        data.table::set(metadata, j = "qcMetrics", value = list(flagged$qcMetrics))
-    } else {
-        metadata = process_qc_flag(metadata, qc_flags_config)
-    }
-
     metadata$summary = summary
 
     lstix = seq_len(NROW(added_field_values))
@@ -1828,7 +1821,68 @@ create_metadata <- function(
         value = field[[1]]
         metadata[[fnm]] = value
     }
-    
+
+    direct_qc_flags <- NULL
+    if (!is.null(direct_input)) {
+        projected <- .metadata_project(direct_input, direct_schema)
+        merge_direct <- function(existing, direct) {
+            if (is.null(names(direct))) return(direct)
+            for (nm in names(direct)) {
+                value <- direct[[nm]]
+                present <- !(is.null(value) || (length(value) == 1L && is.atomic(value) && is.na(value)))
+                if (!present) next
+                if (is.list(value) && !is.null(names(value))) {
+                    previous <- existing[[nm]]
+                    if (!is.list(previous) || is.null(names(previous))) previous <- list()
+                    existing[[nm]] <- merge_direct(previous, value)
+                } else existing[[nm]] <- value
+            }
+            existing
+        }
+        direct_qc_flags <- .metadata_schema(direct_schema)$qc_flags
+        current <- lapply(metadata, function(column) column[[1L]])
+        current <- merge_direct(current, projected)
+        metadata <- data.table::alloc.col(metadata, length(metadata) + length(projected) + 1L)
+        for (nm in names(projected)) {
+            value <- current[[nm]]
+            if (!is.null(value)) {
+                cell <- if (is.list(value)) {
+                    if (is.null(names(value))) list(list(value)) else list(value)
+                } else if (length(value) != 1L) list(list(value)) else value
+                data.table::set(metadata, j = nm, value = cell)
+            }
+        }
+    }
+    if (!is.null(direct_qc_flags) && length(direct_qc_flags)) {
+        get_path <- function(x, path) {
+            for (part in strsplit(path, "\\.")[[1]]) x <- if (is.list(x)) x[[part]] else NULL
+            x
+        }
+        compare <- list(`>=` = `>=`, `<=` = `<=`, `>` = `>`, `<` = `<`, `==` = `==`, `!=` = `!=`)
+        flags <- lapply(direct_qc_flags, function(rule) {
+            value <- get_path(current, rule$field)
+            missing <- is.null(value) || length(value) != 1L || is.na(value)
+            status <- if (missing) "UNKNOWN" else if (isTRUE(compare[[rule$operator]](value, rule$threshold))) "PASS" else "FAIL"
+            label <- if (!is.null(rule$label)) rule$label else as.character(rule$threshold)
+            title <- if (status == "UNKNOWN") rule$title else {
+                operator <- if (status == "PASS") rule$operator else c(`>=` = "<", `<=` = ">", `>` = "<=", `<` = ">=", `==` = "!=", `!=` = "==")[[rule$operator]]
+                paste0(rule$title, " (", signif(value, 3), ") ", operator, " ", label)
+            }
+            code <- if (status == "FAIL") {
+                if (is.null(rule$code)) "FAIL" else rule$code
+            } else status
+            list(title = title, code = code)
+        })
+        data.table::set(metadata, j = "qcMetrics", value = list(list(flags)))
+    } else {
+        if (!is.null(direct_input)) {
+            flagged <- process_qc_flag(current, qc_flags_config)
+            data.table::set(metadata, j = "qcMetrics", value = list(flagged$qcMetrics))
+        } else if (!is.null(qc_merged) && length(qc_merged) == 1L && !is.na(qc_merged) && nzchar(qc_merged)) {
+            flagged <- process_qc_flag(as.list(metadata), qc_flags_config)
+            data.table::set(metadata, j = "qcMetrics", value = list(flagged$qcMetrics))
+        } else metadata = process_qc_flag(metadata, qc_flags_config)
+    }
     return(metadata)
 }
 

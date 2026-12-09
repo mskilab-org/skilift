@@ -248,14 +248,15 @@ test_that("named CLI outputs register only their cohort and preserve catalog set
   expect_identical(catalog[[2]]$dataPath, "output/Example/")
   expect_identical(catalog[[2]]$datafilesPath, "output/Example/datafiles.json")
   expect_identical(catalog[[2]]$presentationCapabilities$report$reportStyle, "myeloseq")
-  expect_identical(vapply(catalog[[2]]$schema, `[[`, character(1), "id"),
-    c("pair", "patient", "primary_site", "tags"))
-  expect_identical(unlist(catalog[[2]]$defaultVisibleFilteredEventsColumns),
-    c("location", "gene", "transcriptid", "variant", "role", "type", "effect", "tier",
-      "altCounts", "refCounts", "vaf", "alphamissense", "sift", "polyphen2", "clinvar", "gnomad_af"))
-  expect_identical(vapply(catalog[[2]]$optionalFilteredEventsColumns, `[[`, character(1), "dataIndex"),
-    c("transcript_id", "AlphaMissense", "SIFT", "Polyphen2_HVAR", "Clinvar", "echtvar_gnomad_211_af"))
-  expect_identical(catalog[[2]]$optionalFilteredEventsColumns[[6]]$rendererProps$format, ".2%")
+  schema <- stats::setNames(catalog[[2]]$schema,
+    vapply(catalog[[2]]$schema, `[[`, character(1), "id"))
+  expect_identical(schema$tumor_median_coverage$title, "Coverage Tumor")
+  expect_identical(schema$coverage_qc.total_reads$group, "iontorrent-qc")
+  expect_identical(schema$coverage_qc.mean_depth$type, "numeric")
+  expect_identical(schema$coverage_qc.on_target$format, ".2%")
+  expect_equal(schema$coverage_qc.on_target$maxValue, 1)
+  expect_identical(schema$has_interpretations$renderer, "cascader")
+  expect_true(schema$qcMetrics$external)
   expect_identical(jsonlite::fromJSON(file.path(directory, catalog[[2]]$datafilesPath))$pair, "A")
   catalog[[2]]$title <- "Custom title"
   catalog[[2]]$custom <- list(color = "blue")

@@ -717,6 +717,81 @@ non-missing cohort columns named like those arguments override the common values
 The default is `tumor_only` mode without assuming a genome length. Worker errors
 give a nonzero CLI exit; already-written sample files remain.
 
+### Join cohort metadata and QC
+
+Append ordered CSV/TSV metadata sources with repeated pairs:
+
+```bash
+  --cohort_metadata_input "$base/qc/batch_qc.csv" \
+  --cohort_metadata_schema "$repo/batch_qc.schema.json" \
+  --cohort_metadata_input input2.tsv \
+  --cohort_metadata_schema input2.schema.json
+```
+
+Each schema declares `sample_column` (otherwise `sample` or `sample_alias` is
+used) and `columns`. Input IDs match canonical cohort samples or `sample_alias`;
+unmatched rows, including batch controls, are ignored. Multiple matched input rows
+for one sample are rejected, preserving cohort row count and order.
+
+Flat strings map input columns to output paths; output-keyed descriptors specify
+`column`, `type`, optional `missing` tokens and `default`. Nested objects become
+nested metadata. For example:
+
+```json
+{
+  "sample_column": "sample_id",
+  "common_columns": "left_fill",
+  "columns": {
+    "coverage_qc": {
+      "mean_depth": {"column": "depth", "type": "number"},
+      "on_target": {"column": "on_target", "type": "percentage"}
+    },
+    "tumor_median_coverage": {"column": "depth", "type": "number"}
+  },
+  "qc_flags": [
+    {"field": "coverage_qc.mean_depth", "operator": ">=", "threshold": 500,
+     "title": "Mean target depth", "label": "500X"}
+  ]
+}
+```
+
+Types: `auto` (default, preserves input values), `character`, `number`, `integer`,
+`percentage`, `logical`, `json`.
+`percentage` divides by 100, accepting either `98.2` or `98.2%`. `json` preserves
+objects and arrays. `formatted-number` descriptors also work for numeric fields.
+Direct values overlay derived metadata before flags are evaluated; missing direct
+values preserve existing derived values. Schemas cannot overwrite cohort identity.
+
+Common output columns default to `left_fill`: retain the cohort value and fill NA
+from the incoming source. `right_fill`, `left`, `right`, and `suffix` follow
+`left_join_events()` semantics; `common_columns_schema` overrides individual dotted
+output paths. Only NA/NaN are missing for fills; blank strings remain values unless
+the source descriptor lists them as missing. Incompatible fill types error.
+
+`qc_flags` evaluates scalar dotted metadata paths using numeric thresholds and
+`>=`, `<=`, `>`, `<`, `==`, or `!=`. It produces `qcMetrics` with `PASS`, `FAIL`
+(or a rule's `code`), or `UNKNOWN` for absent measurements. Later sources replace
+rules for the same field. No schema code is executed.
+
+The supplied `batch_qc.schema.json` maps available PDF/API metrics and five QC
+thresholds; it does not infer fraction aligned or aligned-base counts from total
+reads. PDF depth is rounded, unlike the earlier API depth.
+
+Successful lifts write `output_cohort.tsv` and `output.schema.json` beside
+`datafiles.json`. The finalized schema preserves converted values without applying
+percentage scaling again. The replay TSV uses `\N` for missing values so blank
+strings and literal `NA` remain distinct; the direct-cohort reader uses the same
+missing-value encoding. Replay using the same variant/annotation flags, replacing
+the original cohort and metadata-source pairs with:
+
+```bash
+  --cohort "$output_prefix/$cohort_name/output_cohort.tsv" \
+  --cohort_direct_schema "$output_prefix/$cohort_name/output.schema.json"
+```
+
+The R equivalents are `lift_cli(cohort_metadata = list(list(input = ..., schema = ...)),
+cohort_direct_schema = ...)` and `create_metadata(direct_input = ..., direct_schema = ...)`.
+
 Optional `--datasets-json /path/to/datasets.json,/another/path/datasets.json`
 registers the cohort in every supplied catalog after a successful lift. Whitespace
 around paths is trimmed; empty entries are rejected and duplicate resolved paths

@@ -19,7 +19,9 @@ lift_cli(
   show_all_cna_tags = FALSE,
   show_all_svs_tags = FALSE,
   annotations = list(),
-  tier = NULL
+  tier = NULL,
+  cohort_metadata = list(),
+  cohort_direct_schema = NULL
 )
 }
 \arguments{
@@ -29,6 +31,12 @@ Optional sample_alias and patient_alias columns supply alternate input IDs on
 the same row; outputs retain canonical sample and patient IDs.
 Optional columns named like create_metadata() arguments supply per-sample
 metadata, overriding metadata_args when non-missing.}
+\item{cohort_metadata}{Ordered list of arbitrary cohort metadata sources. Each
+source contains input (file path or table) and schema (path, inline JSON or
+descriptor list). Inputs join by canonical sample ID or sample_alias.}
+\item{cohort_direct_schema}{Optional schema for direct metadata columns on the
+cohort. Projected cohort metadata is written to output_cohort.tsv with a
+replayable output.schema.json.}
 \item{direct_input}{Variant input accepted by read_any_variants(). Tabular
 files preserve leading zeros in identifiers.}
 \item{output_data_dir}{Output directory; each sample gets filtered.events.json
@@ -84,5 +92,9 @@ identifiers. Joins use original VCF coordinates when vcf_pos, vcf_ref and
 vcf_alt are present. Class-icon formatting runs only when requested in columns;
 raw annotation values and transcript arrays are not reinterpreted.
 The CLI accepts repeated adjacent --input PATH --schema JSON pairs;
---event-schema supplies the direct-input event field mapping.
+--event-schema supplies the direct-input event field mapping. It also accepts
+repeated adjacent --cohort_metadata_input PATH --cohort_metadata_schema JSON
+pairs (or their hyphenated aliases) and one optional --cohort_direct_schema.
+Projected cohort metadata is emitted as output_cohort.tsv with output.schema.json
+for replay.
 }
