@@ -286,3 +286,21 @@ test_that("CLI retains OncoKB effects when a later source supplies empty descrip
   expect_identical(events$effect_description, c("OncoKB effect", "input effect", "second effect"))
   expect_false(any(c("effect_description.x", "effect_description.y") %in% names(events)))
 })
+
+test_that("CLI annotation JSON schemas override common-column policies by output name", {
+  directory <- tempfile()
+  on.exit(unlink(directory, recursive = TRUE))
+  cohort <- data.frame(sample = "S1", patient = "P1")
+  direct <- data.frame(sample = "S1", chr = "1", pos = 1:2, REF = "A", ALT = "T",
+    gene = "left", VAF = c(0.1, NA_real_))
+  ann <- data.frame(chr = "1", pos = 1:2, REF = "A", ALT = "T", gene = "right",
+    score = c(NA_real_, 0.2))
+  schema <- jsonlite::toJSON(list(by_transcript = FALSE, columns = list(score = "VAF", gene = "gene"),
+    common_columns = "left", common_columns_schema = list(VAF = "right_fill")), auto_unbox = TRUE)
+  suppressWarnings(lift_cli(cohort, direct, directory,
+    annotations = list(list(input = ann, schema = schema))))
+  events <- jsonlite::fromJSON(file.path(directory, "S1", "filtered.events.json"))
+  expect_identical(events$gene, rep("left", 2))
+  expect_equal(events$VAF, c(0.1, 0.2))
+  expect_false(any(c("VAF.x", "VAF.y", "gene.x", "gene.y") %in% names(events)))
+})

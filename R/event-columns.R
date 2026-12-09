@@ -1,3 +1,19 @@
+# Normalize common-column policies for joins and CLI annotation descriptors.
+.event_common_columns <- function(policy, schema = NULL) {
+  choices <- c("suffix", "left", "right", "left_fill", "right_fill")
+  policy <- match.arg(policy, choices)
+  if (is.null(schema)) schema <- character()
+  if (!(is.character(schema) || is.list(schema)) || (length(schema) &&
+      (is.null(names(schema)) || anyNA(names(schema)) || any(!nzchar(names(schema))) ||
+       anyDuplicated(names(schema)) || !all(vapply(as.list(schema), function(x) {
+         is.character(x) && length(x) == 1L && !is.na(x) && x %in% choices
+       }, logical(1)))))) {
+    stop("common_columns_schema must map unique output column names to suffix, left, right, left_fill or right_fill")
+  }
+  schema <- stats::setNames(vapply(as.list(schema), identity, character(1)), names(schema))
+  list(policy = policy, schema = schema)
+}
+
 # Normalize column selection once, before joining or forking CLI workers.
 .event_columns <- function(columns, available, excluded = character(), base_dir = NULL) {
   if (inherits(columns, "skilift_event_columns")) {

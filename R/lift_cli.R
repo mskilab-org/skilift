@@ -2,6 +2,8 @@
 #'
 #' @param cohort A TSV/CSV path or data.frame with sample (TM number) and
 #'   patient (MRN) columns. Samples must be unique; patients may repeat.
+#'   Optional sample_alias and patient_alias columns supply alternate input IDs
+#'   on the same row; outputs always retain canonical sample and patient IDs.
 #'   Optional columns named like create_metadata() arguments supply per-sample
 #'   metadata, overriding metadata_args when non-missing.
 #' @param direct_input Variant input accepted by read_any_variants(). Tabular
@@ -29,12 +31,16 @@
 #'   with input (file path or variant table) and schema (JSON path, inline JSON,
 #'   or descriptor list). Paths may contain \code{\{sample\}}. Descriptor fields:
 #'   schema (right column to join role), left_schema, columns (annotation column
-#'   to output JSON field), sample_column, by_alt, by_transcript, and type.
+#'   to output JSON field), sample_column, by_alt, by_transcript, type,
+#'   common_columns and common_columns_schema (common-output policies and
+#'   per-column overrides from left_join_events()).
 #'   Column names refer to read_any_variants() output. A flat column-to-role
 #'   mapping is accepted. ALT/transcript matching default to TRUE. Joins run in
 #'   source order; selected fields are exported without another event mapping.
 #'   columns also accepts output-keyed class-icon and numeric descriptors from
 #'   left_join_events(). Mapping-file paths resolve relative to the schema file.
+#'   Shared annotations accept canonical sample IDs or sample_alias. For
+#'   \code{\{sample\}} paths the canonical path wins; otherwise its alias is used.
 #' @param tier Optional post hoc tiering source: NULL (default) or "myeloseqer".
 #'   Runs post_hoc_myeloseqer() after annotation joins and event projection,
 #'   before JSON writing, highlights, and summary generation.
@@ -58,8 +64,10 @@ lift_cli <- function(cohort, direct_input, output_data_dir, mc.cores = 1L,
   }
   post_hoc_modification <- if (is.null(tier)) NULL else post_hoc_myeloseqer
   if (is.character(cohort) && scalar_name(cohort)) {
+    identity_fields <- intersect(c("sample", "patient", "sample_alias", "patient_alias"),
+      names(data.table::fread(file = path.expand(cohort), nrows = 0L, check.names = FALSE)))
     cohort <- data.table::fread(file = path.expand(cohort), keepLeadingZeros = TRUE,
-      colClasses = list(character = c("sample", "patient")), check.names = FALSE)
+      colClasses = list(character = identity_fields), check.names = FALSE)
   } else if (data.table::is.data.table(cohort)) {
     cohort <- data.table::copy(cohort)
   } else if (is.data.frame(cohort)) {
@@ -85,6 +93,8 @@ lift_cli <- function(cohort, direct_input, output_data_dir, mc.cores = 1L,
   if (any(cohort$sample %in% c(".", "..")) || any(grepl("[/\\\\]", cohort$sample))) {
     stop("Cohort sample identifiers must be safe directory names")
   }
+  identity_maps <- lapply(c("sample", "patient"), function(field) .cli_identity_map(cohort, field))
+  names(identity_maps) <- c("sample", "patient")
   if (!is.numeric(mc.cores) || length(mc.cores) != 1L || is.na(mc.cores) ||
       !is.finite(mc.cores) || mc.cores < 1 || mc.cores != floor(mc.cores) ||
       mc.cores > .Machine$integer.max) {
@@ -135,19 +145,14 @@ lift_cli <- function(cohort, direct_input, output_data_dir, mc.cores = 1L,
   if (anyDuplicated(unname(identity_columns))) {
     stop("sample_column and patient_column must be different columns")
   }
-  for (column in unname(identity_columns)) {
-    data.table::set(variants, j = column, value = as.character(variants[[column]]))
+  if (!is.null(sample_pattern) && (!scalar_name(sample_pattern) || is.null(sample_column))) {
+    stop("sample_pattern requires a sample column and a single regex")
   }
-  if (!is.null(sample_pattern)) {
-    if (!scalar_name(sample_pattern) || is.null(sample_column)) {
-      stop("sample_pattern requires a sample column and a single regex")
-    }
-    identifiers <- variants[[sample_column]]
-    matches <- regexpr(sample_pattern, identifiers, perl = TRUE)
-    matched <- !is.na(identifiers) & matches > 0L
-    extracted <- rep(NA_character_, length(identifiers))
-    extracted[matched] <- regmatches(identifiers, matches)
-    data.table::set(variants, j = sample_column, value = extracted)
+  for (field in names(identity_columns)) {
+    column <- identity_columns[[field]]
+    data.table::set(variants, j = column,
+      value = .cli_canonical_ids(as.character(variants[[column]]), identity_maps[[field]],
+        if (field == "sample") sample_pattern else NULL))
   }
   if (length(identity_columns)) data.table::setindexv(variants, unname(identity_columns))
   if (!is.list(annotations)) stop("annotations must be an ordered list of input/schema sources")
@@ -155,7 +160,8 @@ lift_cli <- function(cohort, direct_input, output_data_dir, mc.cores = 1L,
     source <- annotations[[i]]
     if (!is.list(source) || is.null(source$input) || anyDuplicated(names(source)) ||
         any(!names(source) %in% c("input", "schema"))) stop("Each annotation source requires input and optional schema")
-    .cli_annotation_source(source$input, source$schema, paste0("annotation ", i), cohort$sample, sample_pattern)
+    .cli_annotation_source(source$input, source$schema, paste0("annotation ", i), cohort$sample,
+      sample_pattern, identity_maps$sample)
   })
   if (length(annotation_sources)) names(annotation_sources) <- paste0("annotation", seq_along(annotation_sources))
   for (source in annotation_sources) {
@@ -225,7 +231,38 @@ lift_cli <- function(cohort, direct_input, output_data_dir, mc.cores = 1L,
   invisible(metadata)
 }
 
-.cli_annotation_source <- function(input, config, kind, samples, sample_pattern) {
+.cli_identity_map <- function(cohort, field) {
+  canonical <- cohort[[field]]
+  ids <- data.table::data.table(id = canonical, canonical = canonical)
+  alias <- paste0(field, "_alias")
+  if (alias %in% names(cohort)) {
+    values <- as.character(cohort[[alias]])
+    keep <- !is.na(values) & nzchar(trimws(values))
+    ids <- data.table::rbindlist(list(ids,
+      data.table::data.table(id = values[keep], canonical = canonical[keep])))
+  }
+  ids <- unique(ids)
+  if (anyDuplicated(ids$id)) stop("Cohort ", field, " aliases conflict with another canonical identifier")
+  ids
+}
+
+.cli_canonical_ids <- function(ids, mapping, pattern = NULL) {
+  index <- match(ids, mapping$id)
+  if (!is.null(pattern)) {
+    missing <- which(is.na(index) & !is.na(ids))
+    matches <- regexpr(pattern, ids[missing], perl = TRUE)
+    extracted <- rep(NA_character_, length(missing))
+    keep <- matches > 0L
+    extracted[keep] <- regmatches(ids[missing], matches)
+    ids[missing] <- extracted
+    index[missing] <- match(extracted, mapping$id)
+  }
+  found <- which(!is.na(index))
+  ids[found] <- mapping$canonical[index[found]]
+  ids
+}
+
+.cli_annotation_source <- function(input, config, kind, samples, sample_pattern, sample_ids) {
   if (is.null(input)) {
     if (!is.null(config)) stop(kind, " schema requires an annotation input")
     return(NULL)
@@ -242,7 +279,8 @@ lift_cli <- function(cohort, direct_input, output_data_dir, mc.cores = 1L,
     roles <- c("seqnames", "start", "end", "REF", "ALT", "transcript", "locus")
     if (all(unlist(config, use.names = FALSE) %in% roles)) config <- list(schema = config)
   }
-  allowed <- c("schema", "left_schema", "columns", "sample_column", "by_alt", "by_transcript", "type")
+  allowed <- c("schema", "left_schema", "columns", "sample_column", "by_alt", "by_transcript", "type",
+    "common_columns", "common_columns_schema")
   if (!is.list(config) || (length(config) && (is.null(names(config)) ||
       anyNA(names(config)) || any(!nzchar(names(config))) || anyDuplicated(names(config)) ||
       any(!names(config) %in% allowed)))) stop(kind, " schema must be a JSON join descriptor")
@@ -265,12 +303,22 @@ lift_cli <- function(cohort, direct_input, output_data_dir, mc.cores = 1L,
   }
   if (is.null(config$type)) config$type <- "equal"
   config$type <- match.arg(config$type, c("equal", "any", "within", "start", "end"))
+  common_options <- .event_common_columns(
+    if (is.null(config$common_columns)) "suffix" else config$common_columns,
+    config$common_columns_schema)
   if (!is.null(config$sample_column) && !scalar(config$sample_column)) stop(kind, " sample_column must be a column name")
   template <- scalar(input) && grepl("{sample}", input, fixed = TRUE)
   if (is.character(input)) {
     if (!scalar(input)) stop(kind, " input must be a single path")
     paths <- if (template) vapply(samples, function(s) gsub("{sample}", s, input, fixed = TRUE), character(1)) else input
+    if (template) {
+      alternate <- sample_ids[sample_ids$id != sample_ids$canonical]
+      aliases <- alternate$id[match(samples, alternate$canonical)]
+      use_alias <- !file.exists(path.expand(paths)) & !is.na(aliases)
+      paths[use_alias] <- vapply(aliases[use_alias], function(s) gsub("{sample}", s, input, fixed = TRUE), character(1))
+    }
     paths <- path.expand(paths)
+    if (template) names(paths) <- samples
     if (any(!file.exists(paths) | dir.exists(paths))) stop(kind, " annotation file does not exist: ",
       paste(paths[!file.exists(paths) | dir.exists(paths)], collapse = ", "))
   }
@@ -281,14 +329,7 @@ lift_cli <- function(cohort, direct_input, output_data_dir, mc.cores = 1L,
     if (is.null(sample_column) && "sample" %in% names(table)) sample_column <- "sample"
     if (!is.null(sample_column)) {
       if (!sample_column %in% names(table)) stop(kind, " sample column not found: ", sample_column)
-      ids <- as.character(table[[sample_column]])
-      if (!is.null(sample_pattern)) {
-        matches <- regexpr(sample_pattern, ids, perl = TRUE)
-        keep <- !is.na(ids) & matches > 0L
-        extracted <- rep(NA_character_, length(ids))
-        extracted[keep] <- regmatches(ids, matches)
-        ids <- extracted
-      }
+      ids <- .cli_canonical_ids(as.character(table[[sample_column]]), sample_ids, sample_pattern)
       data.table::set(table, j = sample_column, value = ids)
       data.table::setindexv(table, sample_column)
     }
@@ -304,7 +345,7 @@ lift_cli <- function(cohort, direct_input, output_data_dir, mc.cores = 1L,
   }
   shared <- if (!template) load_table(input) else NULL
   load <- function(sample) {
-    data <- if (template) load_table(gsub("{sample}", sample, input, fixed = TRUE)) else shared
+    data <- if (template) load_table(paths[[sample]]) else shared
     table <- data$table
     if (!is.null(data$sample_column)) {
       key <- stats::setNames(list(sample), data$sample_column)
@@ -312,7 +353,8 @@ lift_cli <- function(cohort, direct_input, output_data_dir, mc.cores = 1L,
       table <- table[rows]
     }
     list(input = table, schema = config$schema, left_schema = config$left_schema,
-      columns = data$columns, by_alt = config$by_alt, by_transcript = config$by_transcript, type = config$type)
+      columns = data$columns, by_alt = config$by_alt, by_transcript = config$by_transcript, type = config$type,
+      common_columns = common_options$policy, common_columns_schema = common_options$schema)
   }
   list(load = load, left_schema = config$left_schema, by_alt = config$by_alt, by_transcript = config$by_transcript)
 }

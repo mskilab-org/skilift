@@ -131,3 +131,16 @@ test_that("create_filtered_events_direct: annotations from multi-source descript
   automatic <- jsonlite::fromJSON(create_filtered_events_direct(input, annotations = descriptors))
   expect_equal(automatic$added_score, 0.42)
 })
+
+test_that("direct event JSON respects common-column overrides in annotation descriptors", {
+  input <- data.frame(chr = "1", pos = 1:2, REF = "A", ALT = "T", transcript = "TX",
+    gene = "left", VAF = c(0.1, NA_real_))
+  ann <- data.frame(chr = "1", pos = 1:2, REF = "A", ALT = "T", transcript = "TX",
+    gene = "right", score = c(NA_real_, 0.2))
+  sources <- list(annotation = list(input = ann, columns = c(score = "VAF", gene = "gene"),
+    common_columns = "left", common_columns_schema = c(VAF = "right_fill")))
+  events <- jsonlite::fromJSON(create_filtered_events_direct(input, annotations = sources))
+  expect_identical(events$gene, rep("left", 2))
+  expect_equal(events$VAF, c(0.1, 0.2))
+  expect_false(any(c("VAF.x", "VAF.y", "gene.x", "gene.y") %in% names(events)))
+})

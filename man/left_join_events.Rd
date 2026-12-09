@@ -13,15 +13,18 @@ left_join_events(
   by_transcript = TRUE,
   type = c("equal", "any", "within", "start", "end"),
   columns = NULL,
-  suffix = c(".x", ".y")
+  suffix = c(".x", ".y"),
+  common_columns = c("suffix", "left", "right", "left_fill", "right_fill"),
+  common_columns_schema = NULL
 )
 }
 \arguments{
 \item{left, right}{Variant inputs accepted by read_any_variants(). Unlike
 that reader, table column names are preserved. Alternatively, right may
 be a named list of source descriptors, each containing input and optional
-schema, left_schema, columns, by_alt, by_transcript and type overrides. Sources join
-sequentially in list order; names do not automatically prefix columns.}
+schema, left_schema, columns, by_alt, by_transcript, type, common_columns and
+common_columns_schema overrides. Sources join sequentially in list order;
+names do not automatically prefix columns.}
 \item{left_schema, right_schema}{Named character vectors or lists mapping
 input columns to roles: seqnames, start, end, REF, ALT, transcript or locus.
 For example c(chr = "seqnames", pos = "start", tx = "transcript").
@@ -46,9 +49,23 @@ key, a JSON file or an inline rule object; inputs overrides column names.
 Aggregate JSON files are indexed by the output key. Ordinary descriptors use column,
 optional viewType = "formatted-number", and missing tokens (converted to NA).
 No transformations run unless requested.}
-\item{suffix}{Two suffixes for colliding left/right output names.
-effect_description is coalesced instead: non-empty right text replaces left
-text, while NA, blank, whitespace-only, dot and literal NA values preserve it.}
+\item{suffix}{Two suffixes for colliding left/right output names when their
+common_columns policy is suffix.}
+\item{common_columns}{Policy for common output columns: suffix (default)
+retains both columns; left or right retains that side as is; left_fill or
+right_fill retains that side and fills NA values (including NaN) from the
+other. Collapsed columns keep their unsuffixed output name. Fill modes use
+dplyr::coalesce() to reconcile types when filling; incompatible types error.
+Empty strings, whitespace, dot and literal NA strings are not missing.
+For backward compatibility, effect_description with the suffix policy
+remains unsuffixed: non-empty right text replaces left text, while NA,
+blank, whitespace-only, dot and literal NA values preserve it. Other
+policies treat effect_description like any other common column.}
+\item{common_columns_schema}{Named character vector or list mapping output
+column names to the same policies, overriding common_columns per column.
+Names refer to outputs after columns renaming, before suffixes. Entries for
+columns that do not collide are ignored. Each source descriptor may override
+either option; its common_columns_schema replaces the inherited mapping.}
 }
 \value{
 A data.table in left-row order, with multiple matches expanded in

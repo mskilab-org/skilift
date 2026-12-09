@@ -25,6 +25,8 @@ lift_cli(
 \arguments{
 \item{cohort}{A TSV/CSV path or data.frame with sample (TM number) and
 patient (MRN) columns. Samples must be unique; patients may repeat.
+Optional sample_alias and patient_alias columns supply alternate input IDs on
+the same row; outputs retain canonical sample and patient IDs.
 Optional columns named like create_metadata() arguments supply per-sample
 metadata, overriding metadata_args when non-missing.}
 \item{direct_input}{Variant input accepted by read_any_variants(). Tabular
@@ -52,11 +54,15 @@ Non-matching identifiers are ignored. Requires a sample column.}
 variant table) and schema (JSON path, inline JSON or descriptor list). Paths
 may contain \code{\{sample\}}. Descriptors contain schema (right column to role),
 left_schema, columns (input column to output JSON field), sample_column,
-by_alt, by_transcript and type. A flat column-to-role mapping is accepted.
+by_alt, by_transcript, type, common_columns and common_columns_schema
+(common-output policies and per-column overrides from left_join_events()).
+A flat column-to-role mapping is accepted.
 Column names refer to read_any_variants() output. ALT/transcript matching
 defaults to TRUE. Sources join in order; selected fields are retained in JSON.
 columns also accepts output-keyed class-icon and numeric descriptors from
-left_join_events(). Mapping paths resolve relative to the schema file.}
+left_join_events(). Mapping paths resolve relative to the schema file.
+Shared annotations accept canonical sample IDs or sample_alias. For
+\code{\{sample\}} paths the canonical path wins; otherwise its alias is used.}
 \item{tier}{Optional post hoc tiering source: NULL (default) or "myeloseqer".
 Runs post_hoc_myeloseqer() after annotation joins and event projection,
 before JSON writing, highlights, and summary generation.}

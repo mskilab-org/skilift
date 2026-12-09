@@ -3,7 +3,7 @@
 #' @param workbook Path to an XLSM or XLSX batch workbook.
 #' @param sheet EPIC metadata worksheet name (default "EPIC").
 #' @return A data.table with character columns sample (TM number), patient
-#'   (MRN), primary_site, and dna_ir_id, in DNA worksheet order.
+#'   (MRN), primary_site, and sample_alias, in DNA worksheet order.
 #' @details Cohort membership follows the DNA worksheet, not EPIC or DNA RNA
 #'   Input. DNA specimen identifiers are Accession # joined to DNA #. EPIC
 #'   supplies MRN and specimen source; PB maps to Peripheral blood and BM/BMA
@@ -143,14 +143,14 @@ read_batch_workbook <- function(workbook, sheet = "EPIC") {
       warning("EPIC DNA # differs from DNA sheet for ", tm, "; using DNA sheet identifier", call. = FALSE)
     }
     result[[length(result) + 1L]] <- list(sample = tm, patient = patient,
-      primary_site = site, dna_ir_id = dna_id)
+      primary_site = site, sample_alias = dna_id)
   }
   for (tm in setdiff(names(epic), seen)) {
     warning("EPIC TM ", tm, " is not on the DNA sheet; skipping", call. = FALSE)
   }
   if (!length(result)) {
     return(data.table::data.table(sample = character(), patient = character(),
-      primary_site = character(), dna_ir_id = character()))
+      primary_site = character(), sample_alias = character()))
   }
   data.table::rbindlist(result)
 }

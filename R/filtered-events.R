@@ -3490,8 +3490,9 @@ merge_oncokb_multiplicity <- function(
 #' @param left,right Variant inputs accepted by read_any_variants(). Unlike
 #'   that reader, table column names are preserved. Alternatively, right may
 #'   be a named list of source descriptors, each containing input and optional
-#'   schema, left_schema, columns, by_alt, by_transcript and type overrides. Sources join
-#'   sequentially in list order; names do not automatically prefix columns.
+#'   schema, left_schema, columns, by_alt, by_transcript, type, common_columns and
+#'   common_columns_schema overrides. Sources join sequentially in list order;
+#'   names do not automatically prefix columns.
 #' @param left_schema,right_schema Named character vectors or lists mapping
 #'   input columns to roles: seqnames, start, end, REF, ALT, transcript or locus.
 #'   For example c(chr = "seqnames", pos = "start", tx = "transcript").
@@ -3516,9 +3517,23 @@ merge_oncokb_multiplicity <- function(
 #'   Aggregate JSON files are indexed by the output key.
 #'   Ordinary descriptors use column, optional viewType = "formatted-number",
 #'   and missing tokens (converted to NA). No transformations run unless requested.
-#' @param suffix Two suffixes for colliding left/right output names.
-#'   effect_description is coalesced instead: non-empty right text replaces left
-#'   text, while NA, blank, whitespace-only, dot and literal NA values preserve it.
+#' @param suffix Two suffixes for colliding left/right output names when their
+#'   common_columns policy is suffix.
+#' @param common_columns Policy for common output columns: suffix (default)
+#'   retains both columns; left or right retains that side as is; left_fill or
+#'   right_fill retains that side and fills NA values (including NaN) from the
+#'   other. Collapsed columns keep their unsuffixed output name. Fill modes use
+#'   dplyr::coalesce() to reconcile types when filling; incompatible types error.
+#'   Empty strings, whitespace, dot and literal NA strings are not missing.
+#'   For backward compatibility, effect_description with the suffix policy
+#'   remains unsuffixed: non-empty right text replaces left text, while NA,
+#'   blank, whitespace-only, dot and literal NA values preserve it. Other
+#'   policies treat effect_description like any other common column.
+#' @param common_columns_schema Named character vector or list mapping output
+#'   column names to the same policies, overriding common_columns per column.
+#'   Names refer to outputs after columns renaming, before suffixes. Entries for
+#'   columns that do not collide are ignored. Each source descriptor may override
+#'   either option; its common_columns_schema replaces the inherited mapping.
 #' @return A data.table in left-row order, with multiple matches expanded in
 #'   right-row order and missing annotations for unmatched rows. Missing, empty
 #'   or dot keys never match, including other missing keys.
@@ -3540,9 +3555,14 @@ left_join_events <- function(
     by_transcript = TRUE,
     type = c("equal", "any", "within", "start", "end"),
     columns = NULL,
-    suffix = c(".x", ".y")
+    suffix = c(".x", ".y"),
+    common_columns = c("suffix", "left", "right", "left_fill", "right_fill"),
+    common_columns_schema = NULL
 ) {
   type <- match.arg(type)
+  common_options <- .event_common_columns(common_columns, common_columns_schema)
+  common_columns <- common_options$policy
+  common_columns_schema <- common_options$schema
   for (flag in c("by_alt", "by_transcript")) {
     value <- get(flag)
     if (!is.logical(value) || length(value) != 1L || is.na(value)) {
@@ -3556,7 +3576,8 @@ left_join_events <- function(
     if (is.null(names(right)) || anyNA(names(right)) || any(!nzchar(names(right))) ||
         anyDuplicated(names(right))) stop("Annotation sources must be a named list")
     result <- left
-    allowed <- c("input", "schema", "left_schema", "columns", "by_alt", "by_transcript", "type")
+    allowed <- c("input", "schema", "left_schema", "columns", "by_alt", "by_transcript", "type",
+      "common_columns", "common_columns_schema")
     for (source in names(right)) {
       descriptor <- right[[source]]
       if (!is.list(descriptor) || is.null(names(descriptor)) ||
@@ -3570,7 +3591,9 @@ left_join_events <- function(
       result <- left_join_events(result, descriptor$input,
         left_schema = option("left_schema", left_schema), right_schema = option("schema", right_schema),
         by_alt = option("by_alt", by_alt), by_transcript = option("by_transcript", by_transcript),
-        type = option("type", type), columns = option("columns", columns), suffix = suffix)
+        type = option("type", type), columns = option("columns", columns), suffix = suffix,
+        common_columns = option("common_columns", common_columns),
+        common_columns_schema = option("common_columns_schema", common_columns_schema))
     }
     return(if (length(right)) result else data.table::copy(.read_variant_input(left)))
   }
@@ -3589,11 +3612,17 @@ left_join_events <- function(
   column_specs <- .event_columns(columns, names(right), rkey$columns)
   output_names <- vapply(column_specs, `[[`, character(1), "output")
   left_names <- names(left)
-  preserve_effect <- "effect_description" %in% intersect(left_names, output_names)
-  common <- setdiff(intersect(left_names, output_names), "effect_description")
-  left_names[left_names %in% common] <- paste0(left_names[left_names %in% common], suffix[1L])
-  output_names[output_names %in% common] <- paste0(output_names[output_names %in% common], suffix[2L])
-  appended_names <- if (preserve_effect) setdiff(output_names, "effect_description") else output_names
+  common <- intersect(left_names, output_names)
+  policies <- stats::setNames(rep(common_columns, length(common)), common)
+  overrides <- intersect(common, names(common_columns_schema))
+  policies[overrides] <- common_columns_schema[overrides]
+  preserve_effect <- "effect_description" %in% common && policies[["effect_description"]] == "suffix"
+  suffixed <- names(policies)[policies == "suffix"]
+  if (preserve_effect) suffixed <- setdiff(suffixed, "effect_description")
+  append <- !output_names %in% common | output_names %in% suffixed
+  left_names[left_names %in% suffixed] <- paste0(left_names[left_names %in% suffixed], suffix[1L])
+  output_names[output_names %in% suffixed] <- paste0(output_names[output_names %in% suffixed], suffix[2L])
+  appended_names <- output_names[append]
   if (anyDuplicated(c(left_names, appended_names))) stop("Output column names collide; choose columns or suffix")
 
   join_columns <- data.table::copy(names(lkey$table))
@@ -3647,12 +3676,22 @@ left_join_events <- function(
   result <- left[rows$left_id]
   data.table::setnames(result, left_names)
   for (j in seq_along(column_specs)) {
+    name <- column_specs[[j]]$output
+    policy <- if (name %in% common) policies[[name]] else "suffix"
+    if (policy == "left" || (policy == "left_fill" && !anyNA(result[[name]]))) next
     value <- .event_column_values(right, rows$right_id, column_specs[[j]])
     if (preserve_effect && output_names[j] == "effect_description") {
       incoming <- as.character(value)
       present <- !is.na(incoming) & !trimws(incoming) %in% c("", ".", "NA")
       value <- as.character(result$effect_description)
       value[present] <- incoming[present]
+    }
+    if (policy == "left_fill") {
+      incoming <- value
+      value <- result[[name]]
+      value <- dplyr::coalesce(value, incoming)
+    } else if (policy == "right_fill" && anyNA(value)) {
+      value <- dplyr::coalesce(value, result[[name]])
     }
     data.table::set(result, j = output_names[j], value = value)
   }

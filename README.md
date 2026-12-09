@@ -62,11 +62,22 @@ that gives a minimal working example of what is required by Skilift.
 $ column -t -s $'\t' /gpfs/home/hadik01/projects/Clinical_NYU/myeloseqer/cohort.tsv
 
 #Required      #Required   #Optional             #Optional
-sample         patient     primary_site          dna_ir_id
+sample         patient     primary_site          sample_alias
 tm_id1         <mrn1>      Peripheral blood      tm_id1_dna_id1
 tm_id2         <mrn2>      Peripheral blood      tm_id2_dna_id2
 tm_id3         <mrn3>      Peripheral blood      tm_id3_dna_id3
 ```
+
+`read_batch_workbook()` writes the full DNA specimen ID in `sample_alias`;
+`sample` remains the bare TM number. Pass its cohort TSV directly to `lift_cli.R`
+without rewriting the first column. Optional `sample_alias` and `patient_alias`
+are alternate input identifiers belonging to the same cohort row. Canonical
+or alias IDs can match; when both identity roles are present, both must match.
+Missing aliases are ignored, and aliases that map to different canonical IDs
+are rejected. Outputs, directories, and metadata retain canonical identifiers.
+Annotation sample IDs also accept aliases. A `{sample}` annotation path uses
+the canonical file when present, otherwise the same row's sample alias.
+
 
 Additionally the `myeloseqer.filtered-events.schema.json` contains the
 mapping between the input variants and the key:value pair in the
@@ -427,6 +438,18 @@ fields. Omit join mappings to guess common headers.
 ALT/transcript equality defaults on; set `by_transcript` or `by_alt` to `false`
 explicitly when a source lacks the key. `type` defaults to `equal`; ranged modes
 are those of `left_join_events()`.
+
+In R, `left_join_events()` defaults to `common_columns = "suffix"`, retaining
+colliding annotation columns with `.x`/`.y` suffixes. Use `"left"` or `"right"`
+to retain one side unchanged, or `"left_fill"`/`"right_fill"` to fill that side's
+missing values from the other. Collapsed columns keep their original names;
+fill modes treat only `NA`/`NaN` as missing, not blank strings or dots.
+`common_columns_schema = c(score = "right_fill", gene = "right")` overrides
+the global policy by output column name, after `columns` renaming. Both options
+are also accepted in annotation descriptors and CLI annotation schema JSON.
+With the default suffix policy, `effect_description` retains its existing
+special handling: non-empty right text replaces left text without suffixes.
+An explicit left/right/fill policy applies to it like any other common column.
 
 Shared MAFs are parsed once and subset by sample before joining. `{sample}` paths
 use the exact cohort sample ID. Shared VCFs without a sample column are site

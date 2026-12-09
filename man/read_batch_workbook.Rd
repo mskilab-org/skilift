@@ -8,6 +8,6 @@
 \item{workbook}{Path to an XLSM or XLSX batch workbook.}
 \item{sheet}{EPIC metadata worksheet name (default "EPIC").}
 }
-\value{A data.table with character columns sample (TM number), patient (MRN), primary_site, and dna_ir_id, in DNA worksheet order.}
+\value{A data.table with character columns sample (TM number), patient (MRN), primary_site, and sample_alias (Accession # joined to DNA #), in DNA worksheet order.}
 \description{Read a Myeloseqer batch workbook as a lifting cohort.}
 \details{Cohort membership follows the DNA worksheet. EPIC supplies MRNs and specimen sources. PB maps to Peripheral blood; BM/BMA map to Bone marrow aspirate. Missing or conflicting sites and missing MRNs are NA. Resolve missing MRNs before calling lift_cli(). EPIC-only samples and differing DNA identifiers produce warnings. DNA identifiers are Accession # joined to DNA #. Repeated DNA TMs use the first row; repeated EPIC blocks use the last block. A missing EPIC worksheet leaves metadata missing; DNA is required. Shared strings, inline strings, and cached formula values are read without executing macros or formulas.}

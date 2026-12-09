@@ -190,3 +190,133 @@ test_that("effect descriptions retain existing text across empty annotation matc
   expect_identical(left_join_events(left[6], repeated, columns = c(description = "effect_description"))$effect_description,
     c("existing", "replacement"))
 })
+
+test_that("common-column policies preserve side priority, missingness and expanded row order", {
+  left <- data.table::data.table(chr = "1", pos = 1:6, ALT = "T", transcript = "TX",
+    score = c("left", NA, "", ".", "NA", NA), id = 1:6)
+  right <- data.table::data.table(chr = "1", pos = c(1L, 1L, 2L, 3L, 4L, 5L),
+    ALT = "T", transcript = "TX", score = c("right", NA, "fill", "replacement", NA, "replacement"),
+    extra = 1:6)
+  before_left <- data.table::copy(left)
+  before_right <- data.table::copy(right)
+  expected_left <- c("left", "left", NA, "", ".", "NA", NA)
+  expected_right <- c("right", NA, "fill", "replacement", NA, "replacement", NA)
+  expected <- list(left = expected_left, right = expected_right,
+    left_fill = c("left", "left", "fill", "", ".", "NA", NA),
+    right_fill = c("right", "left", "fill", "replacement", ".", "replacement", NA))
+  for (type in c("equal", "any")) {
+    suffixed <- left_join_events(left, right, type = type)
+    expect_identical(suffixed$score.x, expected_left)
+    expect_identical(suffixed$score.y, expected_right)
+    for (policy in names(expected)) {
+      out <- left_join_events(left, right, type = type, common_columns = policy)
+      expect_identical(out$score, expected[[policy]], info = policy)
+      expect_identical(names(out), c(names(left), "extra"))
+      expect_identical(out$id, c(1L, 1:6))
+      expect_identical(out$extra, c(1:6, NA_integer_))
+    }
+  }
+  expect_identical(left, before_left)
+  expect_identical(right, before_right)
+})
+
+test_that("per-column policies override the global policy by renamed output", {
+  left <- data.table::data.table(chr = "1", pos = 1:2, ALT = "T", transcript = "TX",
+    score = c(1L, NA_integer_), gene = c("left", "left"), keep = c("left", NA),
+    both = c("left", "left"), other = "unchanged")
+  right <- data.table::data.table(chr = "1", pos = 1:2, ALT = "T", transcript = "TX",
+    incoming = c(NA_integer_, 2L), gene = c("right", NA), keep = c("right", "fill"),
+    both = "right", extra = "added")
+  columns <- c(incoming = "score", gene = "gene", keep = "keep", both = "both", extra = "extra")
+  schema <- c(score = "right_fill", gene = "right", keep = "left_fill", both = "suffix", absent = "right")
+  for (mapping in list(schema, as.list(schema))) {
+    out <- left_join_events(left, right, columns = columns, common_columns = "left",
+      common_columns_schema = mapping, suffix = c("_left", "_right"))
+    expect_identical(out$score, c(1L, 2L))
+    expect_identical(out$gene, c("right", NA_character_))
+    expect_identical(out$keep, c("left", "fill"))
+    expect_identical(out$both_left, rep("left", 2))
+    expect_identical(out$both_right, rep("right", 2))
+    expect_identical(out$other, rep("unchanged", 2))
+    expect_identical(out$extra, rep("added", 2))
+  }
+  out <- left_join_events(left, right, columns = columns,
+    common_columns_schema = c(score = "left"))
+  expect_identical(out$score, left$score)
+  expect_identical(out$gene.x, left$gene)
+  expect_identical(out$gene.y, right$gene)
+})
+
+test_that("source descriptors inherit policies and can replace their overrides", {
+  left <- data.table::data.table(chr = "1", pos = 1:2, ALT = "T", transcript = "TX",
+    score = c(1L, NA_integer_), gene = "left")
+  first <- data.table::copy(left)
+  first$score <- c(NA_integer_, 2L)
+  first$gene <- "first"
+  second <- data.table::copy(left)
+  second$score <- c(3L, 4L)
+  second$gene <- "second"
+  inherited <- left_join_events(left, list(first = list(input = first), second = list(input = second)),
+    common_columns = "left", common_columns_schema = c(score = "right_fill"))
+  expect_identical(inherited$score, c(3L, 4L))
+  expect_identical(inherited$gene, rep("left", 2))
+  replaced <- left_join_events(left, list(first = list(input = first),
+    second = list(input = second, common_columns = "right", common_columns_schema = list(score = "left"))),
+    common_columns = "left", common_columns_schema = c(score = "right_fill"))
+  expect_identical(replaced$score, c(1L, 2L))
+  expect_identical(replaced$gene, rep("second", 2))
+})
+
+test_that("collapsed common columns handle empty inputs and compatible types", {
+  left <- data.table::data.table(chr = "1", pos = 1:2, ALT = "T", transcript = "TX",
+    score = c(1L, NA_integer_))
+  right <- data.table::copy(left)
+  right$score <- c(NA_real_, 2.5)
+  for (policy in c("left", "right", "left_fill", "right_fill")) {
+    expect_identical(left_join_events(left[0], right, common_columns = policy)$score,
+      if (policy == "right" || policy == "right_fill") numeric() else integer())
+    empty_right <- left_join_events(left, right[0], common_columns = policy)$score
+    expect_equal(empty_right, if (policy == "right") rep(NA_real_, 2) else left$score)
+  }
+  for (policy in c("left_fill", "right_fill")) {
+    expect_identical(left_join_events(left, right, common_columns = policy)$score, c(1, 2.5))
+  }
+  left$score <- c(NaN, 1)
+  right$score <- c(2, NaN)
+  expect_identical(left_join_events(left, right, common_columns = "left_fill")$score, c(2, 1))
+  left$score <- factor(c("left", NA))
+  right$score <- factor(c(NA, "right"))
+  expect_identical(as.character(left_join_events(left, right, common_columns = "left_fill")$score),
+    c("left", "right"))
+  left$score <- c(1L, NA_integer_)
+  right$score <- c("right", "fill")
+  expect_error(left_join_events(left, right, common_columns = "left_fill"), "combine|type")
+  expect_identical(left_join_events(left, right, common_columns = "left")$score, left$score)
+  expect_identical(left_join_events(left, right, common_columns = "right")$score, right$score)
+})
+
+test_that("explicit policies override effect-description compatibility handling", {
+  left <- data.table::data.table(chr = "1", pos = 1:2, ALT = "T", transcript = "TX",
+    effect_description = c("left", NA))
+  right <- data.table::copy(left)
+  right$effect_description <- c("", "right")
+  expected <- list(left = c("left", NA), right = c("", "right"),
+    left_fill = c("left", "right"), right_fill = c("", "right"))
+  for (policy in names(expected)) {
+    out <- left_join_events(left, right, common_columns_schema = c(effect_description = policy))
+    expect_identical(out$effect_description, expected[[policy]])
+    expect_identical(names(out), names(left))
+  }
+})
+
+test_that("invalid common-column policies and suffix collisions error", {
+  left <- data.table::data.table(chr = "1", pos = 1L, ALT = "T", transcript = "TX", score = 1L)
+  right <- data.table::copy(left)
+  expect_error(left_join_events(left, right, common_columns = "unknown"), "arg")
+  for (schema in list(c(score = "unknown"), "left", c(score = "left", score = "right"),
+      c(score = NA_character_), list(score = c("left", "right")), list(score = 1))) {
+    expect_error(left_join_events(left, right, common_columns_schema = schema), "common_columns_schema")
+  }
+  left$score.y <- "existing"
+  expect_error(left_join_events(left, right), "collide")
+})
