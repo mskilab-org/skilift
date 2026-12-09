@@ -62,9 +62,11 @@ Otherwise supplied Variant_g is retained. Variant falls back to Variant_g
 when absent; type falls back to vartype. Rows are not deduplicated.
 Small substitutions and indels use vartype = "SNV" for the gOS location
 renderer; type retains its supplied consequence or variant classification.
-Multi-breakpoint loci retain one fusion record: fusion_gene_coords and the
-default Genome_Location contain all breakpoint intervals. Missing fusion_genes
-falls back to gene, and missing type/vartype to fusion.
+Multi-breakpoint loci retain one fusion record. Variant_g displays ordered
+chromosome:position breakpoints; exported fusion_gene_coords and Genome_Location
+contain 250-base flanks for gOS navigation. Exact coordinates are retained
+through joins and post_hoc_modification. Missing fusion_genes falls back to
+gene, and missing type/vartype to fusion.
 Rows lacking genomic coordinates (for example negative controls) are
 omitted with a warning because they are not genomic event records.
 }

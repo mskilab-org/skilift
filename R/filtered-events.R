@@ -2352,9 +2352,11 @@ create_oncotable <- function(
 #'   when absent; type falls back to vartype. Rows are not deduplicated.
 #'   Small substitutions and indels use vartype = "SNV" for the gOS location
 #'   renderer; type retains its supplied consequence or variant classification.
-#'   Multi-breakpoint loci retain one fusion record: fusion_gene_coords and the
-#'   default Genome_Location contain all breakpoint intervals. Missing fusion_genes
-#'   falls back to gene, and missing type/vartype to fusion.
+#'   Multi-breakpoint loci retain one fusion record. Variant_g displays ordered
+#'   chromosome:position breakpoints; exported fusion_gene_coords and Genome_Location
+#'   contain 250-base flanks for gOS navigation. Exact coordinates are retained
+#'   through joins and post_hoc_modification. Missing fusion_genes falls back to
+#'   gene, and missing type/vartype to fusion.
 #'   Rows lacking genomic coordinates (for example negative controls) are
 #'   omitted with a warning because they are not genomic event records.
 #' @export
@@ -2450,11 +2452,17 @@ create_filtered_events_direct <- function(
     ":", variants$start[indels], "-", variants$start[indels], " ",
     variants$REF[indels], ">", variants$ALT[indels])
   allele_location[fusion_rows] <- location[fusion_rows]
+  if (length(fusion_rows)) {
+    allele_location[fusion_rows] <- gsub(
+      "(:[0-9]+)-[0-9]+", "\\1", location[fusion_rows])
+    allele_location[fusion_rows] <- gsub(
+      ",", ", ", allele_location[fusion_rows], fixed = TRUE)
+  }
   small_variants <- alleles & !seq_len(nrow(events)) %in% fusion_rows
   for (field in c("type", "vartype")) {
     small_variants <- small_variants & !grepl("fusion", events[[field]], ignore.case = TRUE)
   }
-  fill <- which(small_variants | absent(events$Variant_g))
+  fill <- which(small_variants | seq_len(nrow(events)) %in% fusion_rows | absent(events$Variant_g))
   if (length(fill)) data.table::set(events, i = fill, j = "Variant_g", value = allele_location[fill])
   genomic_rows <- which(!absent(events$Variant_g) & grepl("^[^:[:space:]]+:", events$Variant_g))
   if (length(genomic_rows)) {
@@ -2487,6 +2495,20 @@ create_filtered_events_direct <- function(
       events = post_hoc_modification(events)
   }
   if (any(small_type)) data.table::set(events, i = which(small_type), j = "vartype", value = "SNV")
+  fusion_rows <- which(!absent(events$fusion_gene_coords))
+  if (length(fusion_rows)) {
+    viewports <- vapply(strsplit(events$fusion_gene_coords[fusion_rows], ",", fixed = TRUE),
+      function(intervals) {
+        chromosome <- sub(":.*$", "", intervals)
+        chromosome <- gUtils::remap_seqlevels(chromosome, style = "NCBI")
+        start <- as.numeric(sub("^[^:]+:([0-9]+)-.*$", "\\1", intervals))
+        end <- as.numeric(sub("^.*-([0-9]+)[+-]?$", "\\1", intervals))
+        paste0(chromosome, ":", pmax(1, start - 250), "-",
+          pmin(.Machine$integer.max, end + 250), collapse = ",")
+      }, character(1))
+    data.table::set(events, i = fusion_rows, j = "fusion_gene_coords", value = viewports)
+    data.table::set(events, i = fusion_rows, j = "Genome_Location", value = viewports)
+  }
   json <- jsonlite::toJSON(events, dataframe = "rows", pretty = TRUE, auto_unbox = TRUE, na = "null")
   if (!is.null(out_file)) writeLines(json, out_file, useBytes = TRUE)
   if (return_table) return(events)

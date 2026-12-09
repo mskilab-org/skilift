@@ -2,7 +2,8 @@
 #'
 #' @param args Command-line arguments. Supports --cohort-dir, --sample, --retier_csv,
 #'   --cores, --trace_dir, legacy --builddir, and --source-dir.
-#' @return Invisibly, per-sample trace counts. Writes trace artifacts, not event JSON.
+#' @return Invisibly, per-sample trace counts. Cohort mode writes trace artifacts
+#'   and reversible fusion event identities for the current gOS history importer.
 #' @export
 run_retier_trace_main <- function(args = commandArgs(trailingOnly = TRUE)) {
   source_indices <- integer()
@@ -136,6 +137,51 @@ write_trace <- function(out, pair, dirs) {
   }
 }
 
+# gOS currently imports only VCF-shaped identities. Keep biological identity in
+# audit fields and encode a fusion token, never pretend it is a nucleotide allele.
+adapt_fusion_history <- function(out, records, variants, path) {
+  changed <- FALSE
+  for (i in seq_along(records)) {
+    if (variants$vartype[i] != "fusion") next
+    record <- records[[i]]
+    original_g <- record$retier_original_Variant_g %||% record$Variant_g
+    original_p <- record$retier_original_Variant %||% record$Variant
+    identity <- paste(variants$vkey[i], original_g, sep = "|")
+    token <- paste(sprintf("%02x", as.integer(charToRaw(enc2utf8(identity)))), collapse = "")
+    locus <- regmatches(original_g, regexec("^([^:[:space:]]+):([0-9]+)", original_g))[[1L]]
+    if (length(locus) != 3L) stop("Fusion lacks a genomic anchor: ", variants$gene[i])
+    chromosome <- sub("^chr", "", locus[2L], ignore.case = TRUE)
+    anchor <- locus[3L]
+    coding <- original_g
+    key <- paste(chromosome, anchor, "FUSION", token)
+    for (name in c("agg_by_user_tier", "agg_by_tier")) {
+      table <- out[[name]]
+      rows <- which(table$onco_vkey_kind == "fusion_exon_key" &
+        table$onco_vkey == variants$vkey[i] & table$gene == variants$gene[i] &
+        table$onco_variant_p == variants$variant.p[i])
+      if (!length(rows)) next
+      if (!"retier_original_onco_vkey" %in% names(table)) {
+        for (field in c("onco_vkey", "onco_vkey_kind", "hgvsc"))
+          data.table::set(table, j = paste0("retier_original_", field), value = table[[field]])
+      }
+      data.table::set(table, i = rows, j = "onco_vkey", value = key)
+      data.table::set(table, i = rows, j = "onco_vkey_kind", value = "vcf_coord")
+      data.table::set(table, i = rows, j = "hgvsc", value = coding)
+    }
+    record$retier_original_Variant_g <- original_g
+    record$retier_original_Variant <- original_p
+    record$retier_fusion_key <- variants$vkey[i]
+    record$retier_identity_kind <- "fusion_compatibility_v1"
+    record$Variant_g <- paste0(chromosome, ":", anchor, "-", anchor, " FUSION>", token)
+    record$Variant <- original_g
+    records[[i]] <- record
+    changed <- TRUE
+  }
+  if (changed) jsonlite::write_json(records, path, auto_unbox = TRUE,
+    pretty = TRUE, null = "null", na = "null")
+  out
+}
+
 trace_events <- function(pair, cohort_dir) {
   path <- file.path(cohort_dir, pair, "filtered.events.json")
   records <- jsonlite::fromJSON(path, simplifyVector = FALSE)
@@ -143,6 +189,8 @@ trace_events <- function(pair, cohort_dir) {
     stop("Expected an event array: ", path)
   value <- function(record, name) {
     x <- record[[name]]
+    if (name %in% c("Variant_g", "Variant") && !is.null(record[[paste0("retier_original_", name)]]))
+      x <- record[[paste0("retier_original_", name)]]
     if (is.null(x)) return(NA_character_)
     if (length(x) != 1L || is.list(x)) stop("Non-scalar event field: ", name)
     as.character(x)
@@ -193,6 +241,10 @@ trace_events <- function(pair, cohort_dir) {
       match(variants$vkey[!small], retier_tables$FUS_RETIER$vkey)])
   }
   out <- build_retier_trace(variants, retier_tables, pair)
+  # Preserve raw matching truth in the RDS/raw TSV; only contract aggregates adapt.
+  out$agg_by_user_tier <- data.table::copy(out$agg_by_user_tier)
+  out$agg_by_tier <- data.table::copy(out$agg_by_tier)
+  out <- adapt_fusion_history(out, records, data.table::rbindlist(rows), path)
   write_trace(out, pair, c(file.path(cohort_dir, pair, "retier_trace"), opt$trace_dir))
   matched <- out$matched_raw
   exact <- unique(matched[match_confidence == "exact", variant_key])
