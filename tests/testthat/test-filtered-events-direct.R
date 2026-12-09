@@ -144,3 +144,87 @@ test_that("direct event JSON respects common-column overrides in annotation desc
   expect_equal(events$VAF, c(0.1, 0.2))
   expect_false(any(c("VAF.x", "VAF.y", "gene.x", "gene.y") %in% names(events)))
 })
+
+test_that("direct numeric descriptors preserve raw values and fill missing cells across schema forms", {
+  input <- data.table::data.table(Sample = "S1", Locus = "chr1:10", Genes = "G1",
+    af = c("-1", "", NA_character_, "0", "0.125", "0.125"))
+  before <- data.table::copy(input)
+  descriptor <- list(column = "af", viewType = "formatted-number", missing = list(-1, ""), default = 0)
+  schema <- list(Sample = "sample", Locus = "Variant_g", Genes = "gene", af = "raw_af", gnomad_af = descriptor)
+  inline <- jsonlite::toJSON(schema, auto_unbox = TRUE, null = "null")
+  path <- tempfile(fileext = ".json"); on.exit(unlink(path))
+  writeLines(inline, path)
+  for (form in list(schema, inline, path)) {
+    out <- create_filtered_events_direct(input, schema = form, return_table = TRUE)
+    expect_identical(out$gnomad_af, c(0, 0, 0, 0, 0.125, 0.125))
+    expect_identical(out$raw_af, input$af)
+    expect_identical(out$sample, input$Sample)
+    expect_identical(out$gene, input$Genes)
+    expect_identical(out$start, rep(10L, 6))
+    expect_identical(create_filtered_events_direct(input[0], schema = form, return_table = TRUE)$gnomad_af,
+      numeric())
+    records <- jsonlite::fromJSON(create_filtered_events_direct(input, schema = form), simplifyVector = FALSE)
+    expect_equal(vapply(records, `[[`, numeric(1), "gnomad_af"), out$gnomad_af)
+    expect_null(records[[3]]$raw_af)
+  }
+  expect_identical(input, before)
+  schema$gnomad_af$default <- NULL
+  out <- create_filtered_events_direct(input, schema = schema, return_table = TRUE)
+  expect_identical(out$gnomad_af, c(NA_real_, NA_real_, NA_real_, 0, 0.125, 0.125))
+  numeric_input <- data.table::data.table(chr = "1", pos = 1:3, gnomad_af = c(NA_real_, 0, 0.125))
+  same_name <- list(gnomad_af = list(column = "gnomad_af", viewType = "formatted-number", default = 0))
+  expect_identical(create_filtered_events_direct(numeric_input, schema = same_name, return_table = TRUE)$gnomad_af,
+    c(0, 0, 0.125))
+})
+
+test_that("direct numeric descriptors validate defaults, sources, and nonmissing values", {
+  input <- data.frame(chr = "1", pos = 10L, af = "0.125")
+  descriptor <- list(column = "af", viewType = "formatted-number", missing = -1, default = 0)
+  for (invalid in list("0", NA_real_, Inf, c(0, 1))) {
+    descriptor$default <- invalid
+    expect_error(create_filtered_events_direct(input, schema = list(gnomad_af = descriptor)), "default")
+  }
+  descriptor$default <- 0
+  for (invalid in c("bad", "Inf")) {
+    input$af <- invalid
+    expect_error(create_filtered_events_direct(input, schema = list(gnomad_af = descriptor)), "Non-numeric")
+  }
+  descriptor$column <- "absent"
+  expect_error(create_filtered_events_direct(input, schema = list(gnomad_af = descriptor)), "input columns not found")
+  descriptor$column <- "af"
+  expect_error(create_filtered_events_direct(input, schema = list(af = "gnomad_af", gnomad_af = descriptor)), "unique")
+})
+
+test_that("direct numeric defaults run after annotation joins and before the event hook", {
+  input <- data.frame(chr = "1", pos = 1:2, ALT = "T", Transcript = "TX", af = c(NA_real_, 0.125))
+  right <- data.frame(chr = "1", pos = 1L, ALT = "T", Transcript = "TX", score = 0.25)
+  schema <- list(gnomad_af = list(column = "af", viewType = "formatted-number", default = 0))
+  annotations <- list(source = list(input = right, columns = c(score = "af"), common_columns = "left_fill"))
+  out <- create_filtered_events_direct(input, schema = schema, annotations = annotations, return_table = TRUE,
+    post_hoc_modification = function(events) {
+      expect_identical(events$gnomad_af, c(0.25, 0.125))
+      events
+    })
+  expect_identical(out$gnomad_af, c(0.25, 0.125))
+})
+
+test_that("direct CLI retains numeric descriptors during sample splitting without joins", {
+  directory <- tempfile(); dir.create(directory)
+  on.exit(unlink(directory, recursive = TRUE))
+  cohort <- file.path(directory, "cohort.tsv")
+  variants <- file.path(directory, "variants.csv")
+  schema <- file.path(directory, "events.json")
+  data.table::fwrite(data.frame(sample = c("S1", "S2"), patient = c("P1", "P2")), cohort, sep = "\t")
+  data.table::fwrite(data.frame(Sample = c("S1", "S2", "S1"), Locus = "chr1:10", af = c(-1, 0.125, NA)), variants)
+  jsonlite::write_json(list(Sample = "sample", Locus = "Variant_g", af = "raw_af",
+    gnomad_af = list(column = "af", viewType = "formatted-number", missing = list(-1, ""), default = 0)),
+    schema, auto_unbox = TRUE)
+  suppressWarnings(lift_cli_main(c("--cohort", cohort, "--direct-input", variants, "--event-schema", schema,
+    "--output-data-prefix", directory, "--cohort-name", "numeric")))
+  s1 <- jsonlite::fromJSON(file.path(directory, "numeric", "S1", "filtered.events.json"))
+  s2 <- jsonlite::fromJSON(file.path(directory, "numeric", "S2", "filtered.events.json"))
+  expect_equal(s1$gnomad_af, c(0, 0))
+  expect_equal(s2$gnomad_af, 0.125)
+  expect_identical(s1$sample, c("S1", "S1"))
+  expect_equal(s1$raw_af, c(-1, NA_real_))
+})

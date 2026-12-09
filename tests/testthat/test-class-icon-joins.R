@@ -87,7 +87,7 @@ test_that("class-icon scoring, custom input mapping and SNV requirement are expl
   left <- data.table::data.table(chr = "1", pos = 1:3, REF = c("A", "AT", "N"),
     ALT = c("G", "A", "T"), Transcript = "T")
   right <- data.table::data.table(seqnames = "1", start = 1:3, REF = left$REF, ALT = left$ALT,
-    Transcript = "T", caller = c("LP", "LP", "P"), numeric_score = c("0.25", "0.75", NA))
+    Transcript = "T", caller = c("LP", "LP", "P"), numeric_score = c("0.25", "", NA))
   schema <- list(AlphaMissense = list(viewType = "class-icon", mapping = class_icon_mapping(),
       inputs = list(pred = "caller", score = "numeric_score")),
     Fixed = list(viewType = "class-icon", mapping = list(inputs = list(pred = "caller", ref = "REF", alt = "ALT"),
@@ -163,6 +163,23 @@ test_that("class-icon mapping JSON paths are resolved relative to CLI schema and
   catalog <- jsonlite::fromJSON(catalog_path, simplifyVector = FALSE)
   expect_identical(vapply(catalog[[1]]$optionalFilteredEventsColumns, `[[`, character(1), "dataIndex"),
     c("transcript_id", "AlphaMissense", "SIFT", "Polyphen2_HVAR", "Clinvar", "echtvar_gnomad_211_af"))
+})
+
+test_that("numeric defaults fill missing tokens and unmatched annotations without replacing frequencies", {
+  left <- data.table::data.table(chr = "1", pos = 1:6, ALT = "T", Transcript = "TX")
+  right <- data.table::data.table(chr = "1", pos = 1:5, ALT = "T", Transcript = "TX",
+    af = c("-1", "", NA_character_, "0", "0.125"))
+  descriptor <- list(column = "af", viewType = "formatted-number", missing = list(-1, ""), default = 0)
+  out <- left_join_events(left, right, columns = list(gnomad_af = descriptor, af = "raw_af"))
+  expect_identical(out$gnomad_af, c(0, 0, 0, 0, 0.125, 0))
+  expect_identical(out$raw_af, c(right$af, NA_character_))
+  descriptor$default <- NULL
+  expect_identical(left_join_events(left, right, columns = list(gnomad_af = descriptor))$gnomad_af,
+    c(NA_real_, NA_real_, NA_real_, 0, 0.125, NA_real_))
+  for (invalid in list("0", NA_real_, Inf, c(0, 1))) {
+    descriptor$default <- invalid
+    expect_error(left_join_events(left, right, columns = list(gnomad_af = descriptor)), "default")
+  }
 })
 
 test_that("invalid class-icon rule schemas, regexes, inputs, and output collisions fail", {

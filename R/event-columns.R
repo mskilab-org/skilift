@@ -41,14 +41,19 @@
         return(list(output = keys[i], viewType = "class-icon",
           mapping = .class_icon_mapping(mapping, value$inputs, base_dir, key = keys[i])))
       }
-      if (any(!names(value) %in% c("column", "viewType", "missing")) || !scalar(value$column) ||
+      if (any(!names(value) %in% c("column", "viewType", "missing", "default")) || !scalar(value$column) ||
           (!is.null(value$viewType) && !identical(value$viewType, "formatted-number"))) {
-        stop("Ordinary column descriptors require column and optional formatted-number viewType/missing")
+        stop("Ordinary column descriptors require column and optional formatted-number viewType/missing/default")
       }
       if (!is.null(value$missing)) {
         tokens <- unlist(value$missing, use.names = FALSE)
         if (!is.atomic(tokens) || anyNA(tokens)) stop("Column missing values must be scalar tokens")
         value$missing <- tokens
+      }
+      if (!is.null(value$default) && (!identical(value$viewType, "formatted-number") ||
+          !is.numeric(value$default) || length(value$default) != 1L ||
+          is.na(value$default) || !is.finite(value$default))) {
+        stop("Column default requires formatted-number and a finite numeric scalar")
       }
       value$output <- keys[i]
       value
@@ -83,6 +88,7 @@
       stop("Non-numeric annotation values in ", spec$column)
     }
     value <- number
+    if (!is.null(spec$default)) value[is.na(value)] <- spec$default
   }
   value
 }

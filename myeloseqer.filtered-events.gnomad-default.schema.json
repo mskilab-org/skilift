@@ -1,0 +1,20 @@
+{
+  "Sample": "sample",
+  "Genes": "gene",
+  "Variant.Effect": "vartype",
+  "Type": "type",
+  "Amino.Acid.Change": "Variant",
+  "Coding": "variant_c",
+  "Exon": "exon_rank",
+  "Transcript": "transcript_id",
+  "Locus": "Variant_g",
+  "Frequency": "VAF",
+  "Coverage": "depth",
+  "gnomad_211_af": "echtvar_gnomad_211_af_raw",
+  "echtvar_gnomad_211_af": {
+    "column": "gnomad_211_af",
+    "viewType": "formatted-number",
+    "missing": [-1, ""],
+    "default": 0
+  }
+}

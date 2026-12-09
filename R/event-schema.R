@@ -1,4 +1,5 @@
 .event_schema_mapping <- function(schema) {
+  if (!is.null(attr(schema, "event_columns", exact = TRUE))) return(schema)
   if (is.null(schema) || !length(schema)) return(character())
   scalar <- function(x) is.character(x) && length(x) == 1L && !is.na(x) && nzchar(x)
   if (scalar(schema) && is.null(names(schema)) &&
@@ -23,13 +24,28 @@
     mapping <- stats::setNames(gsub("[[:space:]]+", "_", targets), sources)
   } else {
     if (!(is.character(schema) || is.list(schema)) || is.null(names(schema)) ||
-        !all(vapply(as.list(schema), scalar, logical(1)))) {
-      stop("schema must be a named input-to-JSON mapping or a gOS descriptor list")
+        anyNA(names(schema)) || any(!nzchar(names(schema))) || anyDuplicated(names(schema))) {
+      stop("schema must be a named input-to-JSON mapping or a gOS descriptor list with unique keys")
     }
-    mapping <- stats::setNames(vapply(as.list(schema), identity, character(1)), names(schema))
+    ordinary <- vapply(as.list(schema), scalar, logical(1))
+    structured <- schema[!ordinary]
+    if (length(structured) && !all(vapply(structured, function(x) {
+      is.list(x) && identical(x$viewType, "formatted-number") && scalar(x$column)
+    }, logical(1)))) {
+      stop("schema must be a named input-to-JSON mapping, numeric column descriptors, or a gOS descriptor list")
+    }
+    columns <- if (length(structured)) .event_columns(structured,
+      vapply(structured, `[[`, character(1), "column")) else NULL
+    mapping <- stats::setNames(vapply(as.list(schema[ordinary]), identity, character(1)), names(schema)[ordinary])
+    if (length(columns)) {
+      mapping <- c(mapping, stats::setNames(vapply(columns, `[[`, character(1), "output"),
+        vapply(columns, `[[`, character(1), "column")))
+      attr(mapping, "event_columns") <- columns
+    }
   }
   if (anyNA(names(mapping)) || any(!nzchar(names(mapping))) ||
-      anyDuplicated(names(mapping)) || anyDuplicated(unname(mapping))) {
+      (is.null(attr(mapping, "event_columns", exact = TRUE)) && anyDuplicated(names(mapping))) ||
+      anyDuplicated(unname(mapping))) {
     stop("Schema input and output field names must be non-empty and unique")
   }
   mapping

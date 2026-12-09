@@ -299,6 +299,82 @@ Without it, the script uses the installed Skilift package, which must provide
 In R, use `lift_cli(cohort, direct_input,
 output_data_dir, mc.cores = 4, sample_column = "TM", patient_column = "MRN")`.
 
+### MyeloSeq CSV → annotations → tiered gOS data → retiering history
+
+Run inside the Pixi environment with `ONCOKB_TOKEN` exported, or enter the research
+token at the hidden prompt. Do not put a personal token in this runbook.
+`run_myeloseqer_oncokb.py` writes `annotations.tsv`, combining OncoKB small-variant
+and fusion results with echtvar fields and the original CSV columns in CSV row
+order. Negative rows are excluded; the original CSV remains the direct input.
+The runner also keeps its per-sample VCFs, MAFs, and API verification artifacts.
+
+```bash
+(
+  set -euo pipefail
+  umask ug=rwx,o=rx
+
+  pipeline=/gpfs/data/molecpathlab-research/Mskilab_Pipeline/pixi-gos-pipeline
+  repo="$pipeline/git/skilift"
+  helpers="$pipeline/git/gos_process_helpers"
+  base=/gpfs/data/molecpathlab-research/myeloseqer/minimal_test_hadik01
+  run_dir="${RUN_DIR:-$base/csv_to_annotator/standalone_csv_$(date +%Y%m%d_%H%M%S)}"
+  annotations="$run_dir/annotated"
+  output_prefix=/gpfs/data/molecpathlab-research/external/myeloseqer-oncomine-gos
+  cohort_name=26-MGMQ178___annotation_and_tier
+  history=/gpfs/data/molecpathlab-research/data_transfer/heme_app_exports/heme_variant_tiering_history_July28_2026.csv
+
+  if [[ -z "${ONCOKB_TOKEN:-}" ]]; then
+    read -r -s -p 'OncoKB research token: ' ONCOKB_TOKEN
+    printf '\n'
+  fi
+  export ONCOKB_TOKEN
+  : "${ONCOKB_TOKEN:?An OncoKB research token is required}"
+
+  cd "$helpers"
+  ./run_myeloseqer_oncokb.py \
+    --csv "$base/26-MGMQ178.csv" \
+    --output "$annotations"
+  unset ONCOKB_TOKEN
+
+  cd "$repo"
+  Rscript "$repo/R/lift_cli.R" --source-dir "$repo" \
+    --tier myeloseqer \
+    --cohort "$base/cohort.tsv" \
+    --direct-input "$base/26-MGMQ178.csv" \
+    --sample-column Sample \
+    --event-schema "$repo/myeloseqer.filtered-events.schema.json" \
+    --input "$annotations/annotations.tsv" \
+    --schema "$repo/myeloseqer.annotation-schema.json" \
+    --output-data-prefix "$output_prefix" \
+    --cohort-name "$cohort_name" \
+    --mc-cores 13 \
+    --datasets-json /gpfs/data/molecpathlab-research/external/content/datasets.json
+
+  Rscript "$repo/R/run_retier_trace.R" --source-dir "$repo" \
+    --cohort-dir "$output_prefix/$cohort_name" \
+    --retier_csv "$history" \
+    --cores 4
+)
+```
+
+`myeloseqer.annotation-schema.json` combines the OncoKB and echtvar output
+mappings with `common_columns: "left_fill"`; `VARIANT_SUMMARY` maps to
+`variant_summary`, and `MUTATION_EFFECT_DESCRIPTION` to `effect_description`.
+Missing gnomAD AF (`-1`, blank, NA, or an unmatched annotation) defaults to `0`
+in `echtvar_gnomad_211_af`; `echtvar_gnomad_211_af_raw` remains unchanged.
+Small variants match sample, coordinates, ALT, and transcript; fusions match
+sample and every ordered breakpoint without requiring inapplicable ALT/transcript
+values. The cohort's `sample_alias` resolves the full CSV specimen IDs.
+Retiering history is written under each sample's `retier_trace/`; it does not
+replace the final event tiers. The current gOS history importer supports only
+small-variant keys, not fusion history.
+
+The annotation output directory must not already exist. The default creates a
+timestamped run directory; set `RUN_DIR` to choose another fresh directory.
+Lifting updates the named cohort and its existing catalog entry; other catalog
+entries are retained.
+
+
 ### Retiering history for gOS
 
 After `lift_cli.R`, export history alongside the generated sample data:
@@ -541,6 +617,42 @@ New catalog entries use `transcript_id` and `echtvar_gnomad_211_af` as data indi
 with `AlphaMissense`, `SIFT`, `Polyphen2_HVAR`, and `Clinvar` as class-icon objects.
 Use the original `myeloseqer.filtered-events.schema.json` for CSV event fields;
 annotation schemas supplement that contract rather than replace it.
+
+Direct `--event-schema` also accepts output-keyed numeric descriptors alongside
+input-to-output string mappings, without an annotation join:
+
+Use `myeloseqer.filtered-events.gnomad-default.schema.json` when the direct input
+already contains `gnomad_211_af`. It retains every mapping from
+`myeloseqer.filtered-events.schema.json` and adds the raw field plus this descriptor:
+
+```json
+"gnomad_211_af": "echtvar_gnomad_211_af_raw",
+"echtvar_gnomad_211_af": {
+  "column": "gnomad_211_af",
+  "viewType": "formatted-number",
+  "missing": [-1, ""],
+  "default": 0
+}
+```
+
+For example, from the checkout, without annotation joins:
+
+```bash
+Rscript R/lift_cli.R --source-dir . \
+  --cohort cohort.tsv \
+  --direct-input variants.with-gnomad.csv \
+  --sample-column Sample \
+  --event-schema myeloseqer.filtered-events.gnomad-default.schema.json \
+  --output-data-prefix output \
+  --cohort-name DirectWithGnomad
+```
+
+Add the descriptor to your existing event schema when the source column is
+already in `--direct-input`. Numeric conversion and defaults run after any
+annotation joins and before tiering; raw source values are not changed.
+Without `default`, missing values remain null. Invalid nonmissing numeric
+values error. Source columns must exist; defaults fill cells, not absent columns.
+
 The event-schema target `Variant_g` is also a coordinate-source keyword at ingestion:
 `"Locus":"Variant_g"` directs `read_any_variants(..., schema = schema)` to parse
 `Locus` before aliases or guessing, without renaming or modifying the source field.
@@ -557,7 +669,10 @@ all breakpoints as comma-separated, NCBI-style `chr:pos-pos` intervals. Breakpoi
 are not extended by REF length. Missing fusion labels use `gene`; missing type
 fields use `fusion`. Annotation joins require the full ordered breakpoint set,
 so a single-site annotation at the first breakpoint does not annotate the fusion.
-Numeric descriptors explicitly turn missing gnomAD `-1` values into null; raw
+Numeric descriptors turn configured missing tokens into null by default; add
+`"default": 0` to a `formatted-number` descriptor to fill missing and unmatched
+values with zero. Defaults must be finite numeric scalars; valid frequencies
+are preserved. The MyeloSeq combined schema enables this for gnomAD AF. Raw
 frequencies can be retained separately. Existing catalog entries keep their display
 settings and need explicit migration. VAF units and absent depth/count annotations
 are not inferred or changed by these mappings.

@@ -117,7 +117,7 @@
   if (!is.null(mapping$score) && "input" %in% names(mapping$score)) {
     raw_score <- get_role(mapping$score$input)
     score_values <- if (is.numeric(raw_score)) raw_score else suppressWarnings(as.numeric(as.character(raw_score)))
-    invalid <- !is.na(raw_score) & (is.na(score_values) | !is.finite(score_values))
+    invalid <- snv & !is.na(raw_score) & (is.na(score_values) | !is.finite(score_values))
     if (any(invalid)) .class_icon_stop("Class-icon score is not numeric")
   }
   for (rule in mapping$rules) {

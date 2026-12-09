@@ -23,8 +23,12 @@ retain input order; each record's sample field identifies its sample.}
 to JSON field names, for example c(Genes = "gene", Type = "vartype",
 Amino.Acid.Change = "Variant"). Sources refer to columns returned by
 read_any_variants(), including its normalized coordinate/allele names.
-A JSON file path or inline JSON object is also accepted, with input
-column names as keys and output field names as string values.
+A JSON file path or inline JSON object is also accepted. String entries map
+input column names to output fields. Numeric descriptors are output-keyed:
+list(gnomad_af = list(column = "gnomad_211_af", viewType = "formatted-number",
+missing = list(-1, ""), default = 0)). They share annotation-column semantics:
+missing tokens become NA; an optional finite numeric default fills NA.
+Conversion occurs after annotation joins, before post_hoc_modification.
 Alternatively, use the existing gOS descriptor list convention: each
 descriptor has id, title and dataIndex (input column), and its list name
 is the output field (or dataIndex when unnamed). Unmapped input columns

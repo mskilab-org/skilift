@@ -2321,8 +2321,12 @@ create_oncotable <- function(
 #'   to JSON field names, for example c(Genes = "gene", Type = "vartype",
 #'   Amino.Acid.Change = "Variant"). Sources refer to columns returned by
 #'   read_any_variants(), including its normalized coordinate/allele names.
-#'   A JSON file path or inline JSON object is also accepted, with input
-#'   column names as keys and output field names as string values.
+#'   A JSON file path or inline JSON object is also accepted. String entries map
+#'   input column names to output fields. Numeric descriptors are output-keyed:
+#'   list(gnomad_af = list(column = "gnomad_211_af", viewType = "formatted-number",
+#'   missing = list(-1, ""), default = 0)). They share annotation-column semantics:
+#'   missing tokens become NA; an optional finite numeric default fills NA.
+#'   Conversion occurs after annotation joins, before post_hoc_modification.
 #'   Alternatively, use the existing gOS descriptor list convention: each
 #'   descriptor has id, title and dataIndex (input column), and its list name
 #'   is the output field (or dataIndex when unnamed). Unmapped input columns
@@ -2409,6 +2413,14 @@ create_filtered_events_direct <- function(
   selected <- sources %in% names(variants)
   events <- variants[, unname(sources[selected]), with = FALSE]
   data.table::setnames(events, names(sources)[selected])
+  columns <- attr(mapping, "event_columns", exact = TRUE)
+  if (length(columns)) {
+    columns <- .event_columns(columns, names(variants))
+    rows <- seq_len(nrow(variants))
+    for (column in columns) {
+      data.table::set(events, j = column$output, value = .event_column_values(variants, rows, column))
+    }
+  }
   for (field in names(field_types)[!names(field_types) %in% names(events)]) {
     data.table::set(events, j = field, value = rep(field_types[[field]], nrow(variants)))
   }
@@ -3779,6 +3791,12 @@ left_join_events <- function(
   }
   if (by_transcript) data.table::set(keys, j = "transcript", value = text(field("transcript")))
   fusion <- if (!is.null(locus$fusion_gene_coords)) locus$fusion_gene_coords else input$fusion_gene_coords
+  if (!is.null(fusion)) {
+    fusion_rows <- which(!is.na(fusion) & nzchar(as.character(fusion)))
+    # Full ordered breakpoints identify fusions; ALT/transcript are inapplicable.
+    if (by_alt) data.table::set(keys, i = fusion_rows, j = "ALT", value = "__fusion__")
+    if (by_transcript) data.table::set(keys, i = fusion_rows, j = "transcript", value = "__fusion__")
+  }
   list(table = keys, columns = c(unname(mapping[!is.na(mapping)]),
     if (!is.null(fusion)) "fusion_gene_coords"), fusion = fusion)
 }

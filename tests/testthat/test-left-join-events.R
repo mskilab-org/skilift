@@ -142,6 +142,27 @@ test_that("MAF, TSV and VCF paths join across formats without altering allele re
   left$ALT <- "T,G"
   expect_identical(left_join_events(left, maf_path, columns = "score")$score, c(NA_real_, NA_real_))
 })
+test_that("unified variant tables join fusion annotations by every breakpoint while small keys stay strict", {
+  left <- data.table::data.table(Sample = c("S1", "S1", "S1"),
+    Locus = c("chr1:10-chr2:20", "chr1:10-chr3:30", "chr1:10"),
+    ALT = c(NA_character_, NA_character_, "T"), Transcript = c(NA_character_, NA_character_, "TX1"),
+    REF = c(NA_character_, NA_character_, "A"), id = 1:3)
+  right <- data.table::data.table(Sample = c("S1", "S1", "S1", "S1"),
+    Locus = c("1:10-2:20", "chr1:10-chr2:21", "chr2:20-chr1:10", "chr1:10"),
+    ALT = c(NA_character_, NA_character_, NA_character_, "T"),
+    Transcript = c(NA_character_, NA_character_, NA_character_, "TX2"),
+    REF = c(NA_character_, NA_character_, NA_character_, "A"),
+    OncoKB = c("exact", "other partner", "reversed", "wrong transcript"))
+  out <- left_join_events(left, right, columns = "OncoKB")
+  expect_identical(out$OncoKB, c("exact", NA_character_, NA_character_))
+  right$Transcript[4] <- "TX1"
+  expect_identical(left_join_events(left, right, columns = "OncoKB")$OncoKB,
+    c("exact", NA_character_, "wrong transcript"))
+  right$ALT[4] <- "C"
+  expect_identical(left_join_events(left, right, columns = "OncoKB")$OncoKB,
+    c("exact", NA_character_, NA_character_))
+})
+
 
 test_that("multiple annotation sources expand matches with independent schemas and options", {
   left <- data.table::data.table(chr = "1", pos = 10L, ALT = "T", transcript = "T1", score = "original")
