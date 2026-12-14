@@ -32,3 +32,4 @@ src/*.o
 src/*.so
 
 *~
+gos-api-upload
