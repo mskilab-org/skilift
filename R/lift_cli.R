@@ -40,6 +40,8 @@
 #'   to output JSON field), sample_column, by_alt, by_transcript, type,
 #'   common_columns and common_columns_schema (common-output policies and
 #'   per-column overrides from left_join_events()).
+#'   The event schema's source mapped to Variant_g is preferred for annotation
+#'   coordinates when present and conforming; otherwise coordinate inference applies.
 #'   Column names refer to read_any_variants() output. A flat column-to-role
 #'   mapping is accepted. ALT/transcript matching defaults to TRUE. Joins run in
 #'   source order; selected fields are exported without another event mapping.
@@ -224,7 +226,7 @@ lift_cli <- function(cohort, direct_input = NULL, output_data_dir, mc.cores = 1L
     if (!is.list(source) || is.null(source$input) || anyDuplicated(names(source)) ||
         any(!names(source) %in% c("input", "schema"))) stop("Each annotation source requires input and optional schema")
     .cli_annotation_source(source$input, source$schema, paste0("annotation ", i), cohort$sample,
-      sample_pattern, identity_maps$sample)
+      sample_pattern, identity_maps$sample, schema)
   })
   if (length(annotation_sources)) names(annotation_sources) <- paste0("annotation", seq_along(annotation_sources))
   for (source in annotation_sources) {
@@ -329,7 +331,7 @@ lift_cli <- function(cohort, direct_input = NULL, output_data_dir, mc.cores = 1L
   ids
 }
 
-.cli_annotation_source <- function(input, config, kind, samples, sample_pattern, sample_ids) {
+.cli_annotation_source <- function(input, config, kind, samples, sample_pattern, sample_ids, event_schema) {
   if (is.null(input)) {
     if (!is.null(config)) stop(kind, " schema requires an annotation input")
     return(NULL)
@@ -390,7 +392,9 @@ lift_cli <- function(cohort, direct_input = NULL, output_data_dir, mc.cores = 1L
       paste(paths[!file.exists(paths) | dir.exists(paths)], collapse = ", "))
   }
   load_table <- function(value) {
-    table <- read_any_variants(value)
+    raw <- .read_variant_input(value)
+    locus_schema <- event_schema[event_schema == "Variant_g" & names(event_schema) %in% names(raw)]
+    table <- read_any_variants(raw, schema = locus_schema)
     sample_column <- config$sample_column
     if (is.null(sample_column) && "Tumor_Sample_Barcode" %in% names(table)) sample_column <- "Tumor_Sample_Barcode"
     if (is.null(sample_column) && "sample" %in% names(table)) sample_column <- "sample"

@@ -72,6 +72,33 @@ test_that("OncoKB annotations match sample, ALT, and transcript and retain custo
   expect_identical(annotation_events(directory, "S3"), list())
 })
 
+test_that("annotation coordinates follow Variant_g mapping and fall back when unusable", {
+  directory <- tempfile()
+  dir.create(directory)
+  on.exit(unlink(directory, recursive = TRUE))
+  direct <- annotation_direct()[1, ]
+  direct$GenomicLocation <- "chr1:100"
+  descriptor <- annotation_schema()
+  descriptor$columns <- list(Score = "annotation_score")
+  base <- data.frame(sample = "S1", REF = "A", ALT = "T", Transcript = "TX1",
+    Score = "matched", stringsAsFactors = FALSE)
+  cases <- list(
+    explicit = transform(base, GenomicLocation = "chr1:100", clinvar_GENEINFO = "DNMT3A:1788"),
+    precedence = transform(base, GenomicLocation = "chr1:100", Locus = "chr2:200", chr = "2", pos = 200L),
+    fallback_alias = transform(base, GenomicLocation = "not a locus", chr = "1", pos = 100L),
+    fallback_inference = transform(base, GenomicLocation = "not a locus", Location = "chr1:100"),
+    absent = transform(base, Locus = "chr2:200", chr = "1", pos = 100L))
+  for (name in names(cases)) {
+    path <- file.path(directory, paste0(name, ".tsv"))
+    write_annotation_maf(path, cases[[name]])
+    out <- file.path(directory, name)
+    suppressWarnings(lift_cli(annotation_cohort()[1, ], direct, out,
+      schema = c(Genes = "gene", GenomicLocation = "Variant_g"),
+      annotations = list(list(input = path, schema = descriptor))))
+    expect_identical(annotation_events(out, "S1")[[1]]$annotation_score, "matched", info = name)
+  }
+})
+
 test_that("CSV Genotype nucleotide pairs infer reference, alternate, and anchored indel coordinates", {
   directory <- tempfile()
   on.exit(unlink(directory, recursive = TRUE))

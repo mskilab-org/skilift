@@ -74,6 +74,8 @@ left_schema, columns (input column to output JSON field), sample_column,
 by_alt, by_transcript, type, common_columns and common_columns_schema
 (common-output policies and per-column overrides from left_join_events()).
 A flat column-to-role mapping is accepted.
+The event schema's source mapped to Variant_g is preferred for annotation
+coordinates when present and conforming; otherwise coordinate inference applies.
 Column names refer to read_any_variants() output. ALT/transcript matching
 defaults to TRUE. Sources join in order; selected fields are retained in JSON.
 columns also accepts output-keyed class-icon and numeric descriptors from
