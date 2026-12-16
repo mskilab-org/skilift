@@ -274,6 +274,85 @@ existing metadata are generated defaults, not inputs in `output_cohort.tsv`,
 so they have no columns in this example. Other null/empty metadata fields are
 likewise omitted.
 
+##### Corresponding datasets.json entry
+
+The following entry configures the frontend for the reduced event and metadata
+examples above. It belongs inside the top-level array in `datasets.json`; it is
+not a replay input schema. The paths point to the cohort output directory, not
+to the CSV/TSV replay files. This example is restricted to the populated fields
+above, rather than reproducing every optional field in the live catalog entry.
+
+```json
+{
+  "id": "26-mgmq187___test_kh_e2e",
+  "title": "26-MGMQ187___test_kh_e2e",
+  "dataPath": "/external/molecpathlab-research/myeloseqer-oncomine-gos/26-MGMQ187___test_kh_e2e/",
+  "datafilesPath": "/external/molecpathlab-research/myeloseqer-oncomine-gos/26-MGMQ187___test_kh_e2e/datafiles.json",
+  "schema": [
+    {"id": "pair", "title": "Sample", "type": "string"},
+    {"id": "patient", "title": "Patient", "type": "string"},
+    {"id": "primary_site", "title": "Primary Site", "type": "string"},
+    {"id": "tumor_median_coverage", "title": "Coverage Tumor", "type": "numeric", "format": ","},
+    {"id": "coverage_qc.mean_depth", "title": "Mean Target Depth", "type": "numeric", "format": ",.2f"},
+    {"id": "coverage_qc.total_reads", "title": "Total Reads", "type": "numeric", "format": ","},
+    {"id": "coverage_qc.mean_read_length", "title": "Mean Read Length", "type": "numeric", "format": ",.0f"},
+    {"id": "coverage_qc.uniformity", "title": "Uniformity", "type": "numeric", "format": ".2%"},
+    {"id": "coverage_qc.on_target", "title": "Percent On Target", "type": "numeric", "format": ".2%"},
+    {"id": "qcMetrics", "title": "Quality Control Metrics", "type": "string", "external": true}
+  ],
+  "defaultVisibleFilteredEventsColumns": [
+    "location", "gene", "transcriptid", "variant", "role", "type", "effect",
+    "tier", "vaf", "depth", "alphamissense", "sift", "polyphen2", "gnomad_af"
+  ],
+  "optionalFilteredEventsColumns": [
+    {
+      "id": "transcriptid", "title": "Transcript ID", "dataIndex": "transcript_id",
+      "viewType": "string-basic", "width": 100
+    },
+    {
+      "id": "alphamissense", "title": "AlphaMissense", "dataIndex": "AlphaMissense",
+      "viewType": "class-icon", "sortable": true
+    },
+    {
+      "id": "sift", "title": "SIFT", "dataIndex": "SIFT",
+      "viewType": "class-icon", "sortable": true
+    },
+    {
+      "id": "polyphen2", "title": "Polyphen2", "dataIndex": "Polyphen2_HVAR",
+      "viewType": "class-icon", "sortable": true
+    },
+    {
+      "id": "depth", "title": "DP", "dataIndex": "depth",
+      "viewType": "formatted-number", "rendererProps": {"format": "d"},
+      "type": "numeric", "width": 100, "sortable": true
+    },
+    {
+      "id": "gnomad_af", "title": "gnomAD_AF", "dataIndex": "echtvar_gnomad_211_af",
+      "viewType": "formatted-number", "rendererProps": {"format": ".2%"},
+      "type": "numeric", "width": 100, "sortable": true
+    }
+  ],
+  "presentationCapabilities": {
+    "report": {"reportStyle": "myeloseq"}
+  }
+}
+```
+
+`schema` describes final metadata fields: `pair` is generated from replay
+`sample`, the six numeric paths match `output.schema.json`, and `qcMetrics`
+comes from its QC rules. Metadata types use frontend `string`/`numeric`, not
+replay `character`/`number`/`integer`. Percentage formats display the stored
+fractions without changing the replay values.
+
+Built-in event columns such as `location`, `variant`, `tier`, and `vaf` need only
+their frontend IDs in `defaultVisibleFilteredEventsColumns`. Custom columns
+also need `optionalFilteredEventsColumns` descriptors whose `dataIndex` points
+to the final event JSON field. Class-icon columns reference the parent objects,
+not the dotted replay child columns. `Clinvar` is excluded from this reduced
+entry because it is empty in the example; the live batch entry can retain it
+for other samples with populated ClinVar annotations. Replay-only structural
+columns and unused raw annotations do not need frontend column descriptors.
+
 Additionally the `myeloseqer.filtered-events.schema.json` contains the
 mapping between the input variants and the key:value pair in the
 filtered_events.json.
