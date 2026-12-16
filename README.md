@@ -110,6 +110,170 @@ in the cohort and receive `[]`. Metadata-only runs leave event exports untouched
 
 
 
+#### Frontend-focused replay example
+
+The following examples come from the `myeloseqer` lift of batch
+`26-MGMQ187___test_kh_e2e`, whose replay files are under
+`/gpfs/data/molecpathlab-research/external/myeloseqer-oncomine-gos/26-MGMQ187___test_kh_e2e/`.
+
+| Replay | Table | Schema | Per-sample output |
+| --- | --- | --- | --- |
+| Events | `output_events.csv` | `output_events.schema.json` | `<sample>/filtered.events.json` |
+| Metadata | `output_cohort.tsv` | `output.schema.json` | `<sample>/metadata.json` |
+
+Both examples use sample `TM*-*-1037` (redacted). Each contains a header and
+exactly one data row, restricted to nonempty fields used by the frontend, plus
+required replay identity/location fields and object-parent markers.
+
+Frontend configuration comes from entry `26-mgmq187___test_kh_e2e` in
+`/gpfs/data/molecpathlab-research/external/content/datasets.json`:
+`defaultVisibleFilteredEventsColumns` and `optionalFilteredEventsColumns` for
+events, and `schema` for metadata. Presence in the output JSON alone is not a
+reason to include a column. Raw CIViC, dbNSFP, ClinVar, and gnomAD source
+annotations are excluded; the frontend uses the interpreted annotation objects
+and `echtvar_gnomad_211_af` instead. Nulls, empty strings, empty arrays, and
+empty objects are omitted; zero is not empty.
+
+These are reduced examples, not replacements for the full replay files: omitted
+null/empty fields will not be explicitly reproduced by the reduced event schema.
+
+##### Events replay: one CSV row
+
+The example is the SH2B3 `p.Ala536Thr / c.1606G>A` entry in
+`TM*-*-1037/filtered.events.json` (sample directory redacted).
+Values below are copied from `output_events.csv`, except for the redacted sample
+ID. Numeric precision is preserved: replay VAF `52.049999999999997` is serialized
+as `52.05` in the existing JSON, and `echtvar_gnomad_211_af` `0.000223` as `0.0002`.
+
+```csv
+gene,type,Variant,VAF,Genome_Location,Tier,role,effect,seqnames,start,end,sample,transcript_id,depth,echtvar_gnomad_211_af,AlphaMissense,AlphaMissense.class,AlphaMissense.score,AlphaMissense.desc,SIFT,SIFT.class,SIFT.desc,Polyphen2_HVAR,Polyphen2_HVAR.class,Polyphen2_HVAR.desc
+SH2B3,SNV,p.Ala536Thr / c.1606G>A,52.049999999999997,12:111885984-111885984,3,Unknown,Unknown,12,111885984,111885984,TM*-*-1037,NM_005475.3,2000,0.000223,{},benign,0.1439,Benign,{},pathogenic,Damaging,{},pathogenic,Likely Damaging
+```
+
+##### Expected event schema
+
+This is the matching subset of `output_events.schema.json`. It is Skilift's
+replay mapping format, not a standard JSON Schema document. Each key names an
+output field, `column` names the CSV input, and `type` controls decoding.
+`sample`, `seqnames`, `start`, and `end` are required replay fields.
+
+```json
+{
+  "format": "skilift-events-v1",
+  "columns": {
+    "gene": {"column": "gene", "type": "character"},
+    "type": {"column": "type", "type": "character"},
+    "Variant": {"column": "Variant", "type": "character"},
+    "VAF": {"column": "VAF", "type": "number"},
+    "Genome_Location": {"column": "Genome_Location", "type": "character"},
+    "Tier": {"column": "Tier", "type": "integer"},
+    "role": {"column": "role", "type": "character"},
+    "effect": {"column": "effect", "type": "character"},
+    "seqnames": {"column": "seqnames", "type": "character"},
+    "start": {"column": "start", "type": "integer"},
+    "end": {"column": "end", "type": "integer"},
+    "sample": {"column": "sample", "type": "character"},
+    "transcript_id": {"column": "transcript_id", "type": "character"},
+    "depth": {"column": "depth", "type": "number"},
+    "echtvar_gnomad_211_af": {"column": "echtvar_gnomad_211_af", "type": "number"},
+    "AlphaMissense": {"column": "AlphaMissense", "type": "object"},
+    "AlphaMissense.class": {"column": "AlphaMissense.class", "type": "character"},
+    "AlphaMissense.score": {"column": "AlphaMissense.score", "type": "number"},
+    "AlphaMissense.desc": {"column": "AlphaMissense.desc", "type": "character"},
+    "SIFT": {"column": "SIFT", "type": "object"},
+    "SIFT.class": {"column": "SIFT.class", "type": "character"},
+    "SIFT.desc": {"column": "SIFT.desc", "type": "character"},
+    "Polyphen2_HVAR": {"column": "Polyphen2_HVAR", "type": "object"},
+    "Polyphen2_HVAR.class": {"column": "Polyphen2_HVAR.class", "type": "character"},
+    "Polyphen2_HVAR.desc": {"column": "Polyphen2_HVAR.desc", "type": "character"}
+  }
+}
+```
+
+The `{}` cells for `AlphaMissense`, `SIFT`, and `Polyphen2_HVAR` are required
+object-parent markers, not empty final annotations: their dotted child columns
+populate nonempty objects in `filtered.events.json`. Every dotted replay path
+requires its parent to be declared with type `object`. The empty final `Clinvar`
+object and its absent children are excluded.
+
+The configured frontend column IDs map to replay fields as follows:
+
+| Frontend column ID | Replay field(s) |
+| --- | --- |
+| `location` | `Genome_Location` (with `seqnames`, `start`, `end` retained for replay) |
+| `gene` | `gene` |
+| `transcriptid` | `transcript_id` |
+| `variant` | `Variant` |
+| `role`, `type`, `effect` | `role`, `type`, `effect` |
+| `tier`, `vaf` | `Tier`, `VAF` |
+| `depth` | `depth` |
+| `alphamissense`, `sift`, `polyphen2` | `AlphaMissense`, `SIFT`, `Polyphen2_HVAR` and their nonempty children |
+| `clinvar` | Omitted here because this sample's `Clinvar` object is empty |
+| `gnomad_af` | `echtvar_gnomad_211_af` |
+
+`sample` is retained to route the replay row to the correct sample. Other
+nonempty output fields not backing these configured columns are excluded from
+this table-focused example.
+
+##### Metadata replay: one TSV row
+
+The example corresponds to `TM*-*-1037/metadata.json` (sample directory
+redacted). `sample_alias` is excluded because it has no frontend metadata field.
+All six numeric replay inputs are listed in the dataset's frontend `schema`, so
+all six are retained. `sample` supplies the sample identity used as frontend
+`pair`; `patient` and `primary_site` are also configured frontend fields.
+
+The separators below are literal tabs, matching `output_cohort.tsv`.
+
+```tsv
+"sample"	"patient"	"primary_site"	"coverage_qc.mean_depth"	"coverage_qc.total_reads"	"coverage_qc.mean_read_length"	"coverage_qc.uniformity"	"coverage_qc.on_target"	"tumor_median_coverage"
+"TM*-*-1037"	"1446173"	"Peripheral blood"	2774	1392253	222.8408	0.9864	0.9809	2774
+```
+
+##### Expected metadata schema
+
+This is `output.schema.json`: its six mapped columns all have nonempty values
+in this example. Unlike the event replay schema, it has no
+`"format": "skilift-events-v1"` marker. Dotted metadata mappings populate the
+nested `coverage_qc` object without separate object-parent columns.
+
+```json
+{
+  "columns": {
+    "coverage_qc.mean_depth": {"column": "coverage_qc.mean_depth", "type": "number", "missing": "\\N"},
+    "coverage_qc.total_reads": {"column": "coverage_qc.total_reads", "type": "integer", "missing": "\\N"},
+    "coverage_qc.mean_read_length": {"column": "coverage_qc.mean_read_length", "type": "number", "missing": "\\N"},
+    "coverage_qc.uniformity": {"column": "coverage_qc.uniformity", "type": "number", "missing": "\\N"},
+    "coverage_qc.on_target": {"column": "coverage_qc.on_target", "type": "number", "missing": "\\N"},
+    "tumor_median_coverage": {"column": "tumor_median_coverage", "type": "number", "missing": "\\N"}
+  },
+  "sample_column": "sample",
+  "common_columns": "left_fill",
+  "common_columns_schema": [],
+  "suffix": ["___x", "___y"],
+  "qc_flags": [
+    {"field": "coverage_qc.on_target", "operator": ">=", "threshold": 0.8, "title": "Percent on target", "label": "80%"},
+    {"field": "coverage_qc.mean_depth", "operator": ">=", "threshold": 500, "title": "Mean target depth", "label": "500X"},
+    {"field": "coverage_qc.uniformity", "operator": ">=", "threshold": 0.85, "title": "Uniformity of coverage", "label": "85%"},
+    {"field": "coverage_qc.total_reads", "operator": ">=", "threshold": 500000, "title": "Total reads", "label": "500k"},
+    {"field": "coverage_qc.mean_read_length", "operator": ">=", "threshold": 100, "title": "Mean read length", "label": "100 bp"}
+  ]
+}
+```
+
+`sample`, `patient`, and `primary_site` are cohort fields (identifiers are
+strings), rather than additional QC mappings in `columns`. `sample_column`
+selects the sample join key. In the final metadata, `sample` and `pair` are both
+`TM*-*-1037` (redacted), `patient` is `1446173`, and `primary_site` is
+`Peripheral blood`. The six numeric inputs populate `coverage_qc` and
+`tumor_median_coverage` with the values in the TSV row.
+
+`qcMetrics` is generated from `qc_flags`, not supplied as a replay column; all
+five flags are `PASS` for this sample. The zero-valued `hrd` fields in the
+existing metadata are generated defaults, not inputs in `output_cohort.tsv`,
+so they have no columns in this example. Other null/empty metadata fields are
+likewise omitted.
+
 Additionally the `myeloseqer.filtered-events.schema.json` contains the
 mapping between the input variants and the key:value pair in the
 filtered_events.json.
