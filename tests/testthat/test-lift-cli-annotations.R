@@ -287,8 +287,8 @@ test_that("CLI annotation pairs preserve source order and reject unpaired schema
     "--input", first, "--schema", descriptor)))
   forward <- annotation_events(file.path(directory, "forward"), "S1")[[1]]
   reverse <- annotation_events(file.path(directory, "reverse"), "S1")[[1]]
-  expect_identical(c(forward$score.x, forward$score.y), c("first", "second"))
-  expect_identical(c(reverse$score.x, reverse$score.y), c("second", "first"))
+  expect_identical(c(forward$score___x, forward$score___y), c("first", "second"))
+  expect_identical(c(reverse$score___x, reverse$score___y), c("second", "first"))
   expect_error(lift_cli_main(c(base, "--cohort-name", "bad", "--schema", descriptor)), "preceding --input")
   expect_error(lift_cli_main(c(base, "--cohort-name", "bad", "--input", first, "--input", second)), "followed by --schema")
   expect_error(lift_cli_main(c(base, "--cohort-name", "bad", "--input", first)), "requires --schema")
@@ -311,7 +311,7 @@ test_that("CLI retains OncoKB effects when a later source supplies empty descrip
         columns = c(description = "effect_description"))))))
   events <- jsonlite::fromJSON(file.path(directory, "S1", "filtered.events.json"))
   expect_identical(events$effect_description, c("OncoKB effect", "input effect", "second effect"))
-  expect_false(any(c("effect_description.x", "effect_description.y") %in% names(events)))
+  expect_false(any(c("effect_description___x", "effect_description___y") %in% names(events)))
 })
 
 test_that("CLI annotation JSON schemas override common-column policies by output name", {
@@ -329,5 +329,5 @@ test_that("CLI annotation JSON schemas override common-column policies by output
   events <- jsonlite::fromJSON(file.path(directory, "S1", "filtered.events.json"))
   expect_identical(events$gene, rep("left", 2))
   expect_equal(events$VAF, c(0.1, 0.2))
-  expect_false(any(c("VAF.x", "VAF.y", "gene.x", "gene.y") %in% names(events)))
+  expect_false(any(c("VAF___x", "VAF___y", "gene___x", "gene___y") %in% names(events)))
 })

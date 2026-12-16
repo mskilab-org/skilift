@@ -1813,12 +1813,15 @@ load_segmentation_any <- function(seg_path) {
 #'   remaining input columns. REF and ALT are character vectors.
 #' @export
 read_any_variants <- function(variants, genome = "hg19", ..., schema = NULL) {
+    event_mapping <- .event_schema_mapping(schema)
+    if (!is.null(attr(event_mapping, "event_replay", exact = TRUE))) {
+        return(.event_replay_read(variants, event_mapping))
+    }
     owned <- !data.table::is.data.table(variants)
     dt <- .read_variant_input(variants, genome = genome, ...)
     if (!owned) dt <- data.table::copy(dt)
     data.table::setalloccol(dt)
     if (anyDuplicated(names(dt))) stop("Variant column names must be unique.")
-    event_mapping <- .event_schema_mapping(schema)
     locus_source <- names(event_mapping)[event_mapping == "Variant_g"]
     if (length(locus_source) && !locus_source %in% names(dt)) {
         stop("Schema input columns not found: ", locus_source)

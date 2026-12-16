@@ -2311,7 +2311,7 @@ create_oncotable <- function(
 
 #' Create filtered events directly from variants
 #'
-#' Convert variant files or tables to the flat event-record JSON array used
+#' Convert variant files or tables to the event-record JSON array used
 #' by gOS, without oncotable annotation or driver filtering.
 #'
 #' @param direct_input Variants accepted by read_any_variants().
@@ -2331,6 +2331,16 @@ create_oncotable <- function(
 #'   descriptor has id, title and dataIndex (input column), and its list name
 #'   is the output field (or dataIndex when unnamed). Unmapped input columns
 #'   are omitted, except fields already named as standard gOS event fields.
+#'   Dots in output names denote nested object paths, such as AlphaMissense.score;
+#'   dots in source column names remain literal. Missing children (NA or NULL)
+#'   are omitted, and an object with no present children is emitted as {}.
+#'   Empty strings, zero and FALSE are retained. Parent/child path conflicts,
+#'   including paths beneath standard event fields, are rejected.
+#'   Each output path component must match [A-Za-z_][A-Za-z0-9_]*. Invalid
+#'   names require explicit schema remapping; names are never silently sanitized.
+#'   A generated output_events.schema.json instead selects final-event replay:
+#'   no joins, post-hoc modifications or coordinate/display changes are applied.
+#'   Supplying annotations or post_hoc_modification during replay is an error.
 #' @param out_file Optional JSON output path.
 #' @param return_table Return the data.table instead of JSON (default FALSE).
 #' @param pair Optional sample identifier for all records. Mutually exclusive
@@ -2340,9 +2350,10 @@ create_oncotable <- function(
 #'   added annotation columns are retained automatically, and schema may rename
 #'   them. Source descriptors can disable ALT/transcript matching when absent.
 #' @param post_hoc_modification Optional function applied to projected events
-#'   immediately before serialization, for example post_hoc_myeloseqer().
+#'   before nested object assembly and serialization, for example post_hoc_myeloseqer().
 #' @return A jsonlite JSON string, or a data.table when return_table is TRUE.
-#'   Empty inputs return an empty JSON array. Missing annotations are null.
+#'   Empty inputs return an empty JSON array. Missing top-level annotations are null.
+#'   Nested objects are list-columns when return_table is TRUE.
 #' @details Genome_Location is derived from coordinates when absent. For small
 #'   variants with coordinates and REF/ALT, Variant_g is formatted as
 #'   chromosome:start-end REF>ALT, replacing supplied locus-only values.
@@ -2380,6 +2391,24 @@ create_filtered_events_direct <- function(
   }
 
   mapping <- .event_schema_mapping(schema)
+  if (!is.null(attr(mapping, "event_replay", exact = TRUE))) {
+    if (length(annotations) || !is.null(post_hoc_modification)) {
+      stop("Final-event replay cannot apply annotations or post_hoc_modification")
+    }
+    events <- .event_replay_project(.event_replay_read(direct_input, mapping), mapping)
+    if (!is.null(sample_column)) {
+      if (!sample_column %in% names(events)) stop("Sample column not found: ", sample_column)
+      samples <- as.character(events[[sample_column]])
+      if (anyNA(samples) || any(!nzchar(samples))) stop("Sample identifiers must not be missing or empty")
+      data.table::set(events, j = "sample", value = samples)
+    }
+    if (!is.null(pair)) data.table::set(events, j = "sample", value = rep(pair, nrow(events)))
+    .event_validate_objects(events)
+    json <- .event_json(events)
+    if (!is.null(out_file)) writeLines(json, out_file, useBytes = TRUE)
+    if (return_table) return(events)
+    return(json)
+  }
   variants <- read_any_variants(direct_input, schema = mapping)
   annotation_fields <- character()
   if (!is.null(annotations)) {
@@ -2410,6 +2439,7 @@ create_filtered_events_direct <- function(
     seqnames = NA_character_, start = NA_integer_, end = NA_integer_, sample = NA_character_
   )
   fields <- union(union(names(field_types), unname(mapping)), setdiff(annotation_fields, names(mapping)))
+  .event_output_paths(fields)
   sources <- stats::setNames(fields, fields)
   sources[unname(mapping)] <- names(mapping)
   selected <- sources %in% names(variants)
@@ -2509,7 +2539,9 @@ create_filtered_events_direct <- function(
     data.table::set(events, i = fusion_rows, j = "fusion_gene_coords", value = viewports)
     data.table::set(events, i = fusion_rows, j = "Genome_Location", value = viewports)
   }
-  json <- jsonlite::toJSON(events, dataframe = "rows", pretty = TRUE, auto_unbox = TRUE, na = "null")
+  events <- .event_nest_fields(events)
+  .event_validate_objects(events)
+  json <- .event_json(events)
   if (!is.null(out_file)) writeLines(json, out_file, useBytes = TRUE)
   if (return_table) return(events)
   json
@@ -3552,7 +3584,8 @@ merge_oncokb_multiplicity <- function(
 #'   Ordinary descriptors use column, optional viewType = "formatted-number",
 #'   and missing tokens (converted to NA). No transformations run unless requested.
 #' @param suffix Two suffixes for colliding left/right output names when their
-#'   common_columns policy is suffix.
+#'   common_columns policy is suffix; defaults to c("___x", "___y") so the
+#'   columns stay flat rather than being interpreted as nested JSON paths.
 #' @param common_columns Policy for common output columns: suffix (default)
 #'   retains both columns; left or right retains that side as is; left_fill or
 #'   right_fill retains that side and fills NA values (including NaN) from the
@@ -3589,7 +3622,7 @@ left_join_events <- function(
     by_transcript = TRUE,
     type = c("equal", "any", "within", "start", "end"),
     columns = NULL,
-    suffix = c(".x", ".y"),
+    suffix = c("___x", "___y"),
     common_columns = c("suffix", "left", "right", "left_fill", "right_fill"),
     common_columns_schema = NULL
 ) {

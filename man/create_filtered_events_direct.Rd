@@ -32,7 +32,17 @@ Conversion occurs after annotation joins, before post_hoc_modification.
 Alternatively, use the existing gOS descriptor list convention: each
 descriptor has id, title and dataIndex (input column), and its list name
 is the output field (or dataIndex when unnamed). Unmapped input columns
-are omitted, except fields already named as standard gOS event fields.}
+are omitted, except fields already named as standard gOS event fields.
+Dots in output names denote nested object paths, such as AlphaMissense.score;
+dots in source column names remain literal. Missing children (NA or NULL)
+are omitted, and an object with no present children is emitted as \code{\{\}}.
+Empty strings, zero and FALSE are retained. Parent/child path conflicts,
+including paths beneath standard event fields, are rejected.
+Each output path component must match [A-Za-z_][A-Za-z0-9_]*. Invalid
+names require explicit schema remapping; names are never silently sanitized.
+A generated output_events.schema.json instead selects final-event replay:
+no joins, post-hoc modifications or coordinate/display changes are applied.
+Supplying annotations or post_hoc_modification during replay is an error.}
 \item{out_file}{Optional JSON output path.}
 \item{return_table}{Return the data.table instead of JSON (default FALSE).}
 \item{pair}{Optional sample identifier for all records. Mutually exclusive
@@ -42,14 +52,15 @@ accepted by left_join_events(). Joins run before JSON field projection;
 added annotation columns are retained automatically, and schema may rename
 them. Source descriptors can disable ALT/transcript matching when absent.}
 \item{post_hoc_modification}{Optional function applied to projected events
-immediately before serialization, for example post_hoc_myeloseqer().}
+before nested object assembly and serialization, for example post_hoc_myeloseqer().}
 }
 \value{
 A jsonlite JSON string, or a data.table when return_table is TRUE.
-Empty inputs return an empty JSON array. Missing annotations are null.
+Empty inputs return an empty JSON array. Missing top-level annotations are null.
+Nested objects are list-columns when return_table is TRUE.
 }
 \description{
-Convert variant files or tables to the flat event-record JSON array used
+Convert variant files or tables to the event-record JSON array used
 by gOS, without oncotable annotation or driver filtering.
 }
 \details{

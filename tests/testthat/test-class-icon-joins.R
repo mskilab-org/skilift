@@ -147,7 +147,7 @@ test_that("class-icon mapping JSON paths are resolved relative to CLI schema and
     columns = list(AlphaMissense = list(viewType = "class-icon", mapping = "rules.json",
         inputs = list(pred = "dbNSFP_AlphaMissense_pred")),
       dbNSFP_AlphaMissense_pred = "raw_prediction",
-      `gnomAD AF` = list(column = "echtvar_gnomad_211_af", viewType = "formatted-number", missing = -1)))
+      gnomAD_AF = list(column = "echtvar_gnomad_211_af", viewType = "formatted-number", missing = -1)))
   descriptor_path <- file.path(schema_dir, "annotation.json")
   jsonlite::write_json(descriptor, descriptor_path, auto_unbox = TRUE)
   suppressWarnings(lift_cli_main(c("--cohort", cohort_path, "--direct-input", variants_path,
@@ -157,9 +157,9 @@ test_that("class-icon mapping JSON paths are resolved relative to CLI schema and
   events <- jsonlite::fromJSON(file.path(data_dir, "trial", "S1", "filtered.events.json"), simplifyVector = FALSE)
   expect_identical(events[[1]]$AlphaMissense$class, "pathogenic")
   expect_identical(events[[1]]$transcript_id, "TX1")
-  expect_identical(events[[1]]$`gnomAD AF`, NULL)
+  expect_identical(events[[1]]$gnomAD_AF, NULL)
   expect_identical(events[[1]]$raw_prediction, "LP")
-  expect_equal(events[[2]]$`gnomAD AF`, .125)
+  expect_equal(events[[2]]$gnomAD_AF, .125)
   catalog <- jsonlite::fromJSON(catalog_path, simplifyVector = FALSE)
   columns <- catalog[[1]]$optionalFilteredEventsColumns
   frequency <- columns[[which(vapply(columns, `[[`, character(1), "id") == "gnomad_af")]]

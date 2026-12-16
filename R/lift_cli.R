@@ -16,7 +16,10 @@
 #'   files preserve leading zeros in identifiers; required unless metadata_only.
 #' @param output_data_dir Output directory. Each sample gets metadata.json and,
 #'   in full mode, filtered.events.json. datafiles.json contains run metadata in
-#'   cohort order.
+#'   cohort order. Full runs also write output_events.csv and
+#'   output_events.schema.json. Pass these as direct_input and schema to replay
+#'   final events without repeating joins, tiering or coordinate formatting.
+#'   Replay rejects annotations and tier; metadata-only mode leaves exports untouched.
 #' @param mc.cores Maximum concurrent samples (default 1).
 #' @param sample_column Variant column matching cohort$sample. Defaults to a
 #'   schema field mapped to sample, or the literal sample column when present.
@@ -183,6 +186,10 @@ lift_cli <- function(cohort, direct_input = NULL, output_data_dir, mc.cores = 1L
 
   # Parse once before forking; workers inherit the table via copy-on-write.
   schema <- .event_schema_mapping(schema)
+  replay <- !is.null(attr(schema, "event_replay", exact = TRUE))
+  if (replay && (length(annotations) || !is.null(tier))) {
+    stop("Final-event replay cannot apply annotations or tiering")
+  }
   variants <- read_any_variants(direct_input, schema = schema)
   located <- !is.na(variants$seqnames) & !is.na(variants$start) & !is.na(variants$end)
   if (any(!located)) {
@@ -283,7 +290,7 @@ lift_cli <- function(cohort, direct_input = NULL, output_data_dir, mc.cores = 1L
     data.table::set(metadata, j = "patient", value = cohort$patient[i])
     jsonlite::write_json(metadata, file.path(sample_dir, "metadata.json"),
       dataframe = "rows", auto_unbox = TRUE, pretty = TRUE, null = "null", na = "null")
-    metadata
+    list(metadata = metadata, events = .event_flatten(out))
   }
   metadata <- parallel::mclapply(seq_len(nrow(cohort)), lift_sample,
     mc.cores = as.integer(min(mc.cores, nrow(cohort))), mc.preschedule = FALSE,
@@ -293,7 +300,8 @@ lift_cli <- function(cohort, direct_input = NULL, output_data_dir, mc.cores = 1L
     errors <- vapply(metadata[failed], as.character, character(1))
     stop("Sample lifting failed:\n", paste(cohort$sample[failed], errors, sep = ": ", collapse = "\n"))
   }
-  metadata <- data.table::rbindlist(metadata, fill = TRUE)
+  .write_event_export(lapply(metadata, `[[`, "events"), output_data_dir)
+  metadata <- data.table::rbindlist(lapply(metadata, `[[`, "metadata"), fill = TRUE)
   jsonlite::write_json(metadata, file.path(output_data_dir, "datafiles.json"),
     dataframe = "rows", auto_unbox = TRUE, pretty = TRUE, null = "null", na = "null")
   .write_cohort_metadata(prepared, output_data_dir)
@@ -523,6 +531,8 @@ lift_cli_main <- function(args = commandArgs(trailingOnly = TRUE)) {
     "",
     "Cohort requires sample (TM number) and patient (MRN) columns.",
     "Default mode runs direct events, heme highlights, summary, and metadata.",
+    "Full runs write output_events.csv and output_events.schema.json for final-event replay.",
+    "Replay uses --direct-input and --event-schema; annotation inputs and --tier are rejected.",
     "Metadata-only mode updates metadata.json without reading variants or changing event files.",
     "Metadata-only mode rejects event options, --metadata-args, and --cohort-type; direct-input is optional.",
     "Metadata policy is left, right, left_fill, right_fill, or scratch; scratch replaces metadata fields only.",

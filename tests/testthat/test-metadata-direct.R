@@ -45,3 +45,16 @@ test_that("direct JSON objects and arrays retain their metadata shape", {
   expect_identical(output$details[[1]]$code, "A")
   expect_true(length(output$qcMetrics) > 0L)
 })
+
+test_that("dotted metadata targets nest while dotted source names remain literal", {
+  schema <- list(columns = list(
+    `coverage_qc.mean_depth` = list(column = "Mean.Depth", type = "number"),
+    note = "coverage_qc.note"))
+  result <- suppressWarnings(create_metadata("pair-1", cohort_type = "tumor_only",
+    seqnames_genome_width_or_genome_length = NULL,
+    direct_input = list(Mean.Depth = "500", note = "kept"), direct_schema = schema))
+  output <- jsonlite::fromJSON(jsonlite::toJSON(result, auto_unbox = TRUE), simplifyVector = FALSE)[[1]]
+  expect_equal(output$coverage_qc$mean_depth, 500)
+  expect_identical(output$coverage_qc$note, "kept")
+  expect_false("coverage_qc.mean_depth" %in% names(output))
+})

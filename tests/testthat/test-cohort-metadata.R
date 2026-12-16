@@ -16,8 +16,8 @@ test_that("metadata joins preserve identity and use event fill semantics", {
   expect_equal(join("left")$score, cohort$score)
   expect_equal(join("right")$score, c(30, 20, NA_real_))
   suffixed <- join("suffix")
-  expect_equal(suffixed$score.x, cohort$score)
-  expect_equal(suffixed$score.y, c(30, 20, NA_real_))
+  expect_equal(suffixed$score___x, cohort$score)
+  expect_equal(suffixed$score___y, c(30, 20, NA_real_))
   expect_identical(names(cohort), c("sample", "patient", "sample_alias", "score", "text"))
   schema$common_columns_schema <- list(score = "right_fill")
   result <- Skilift:::.prepare_cohort_metadata(cohort, list(list(input = right, schema = schema)))$cohort
@@ -59,4 +59,6 @@ test_that("metadata schema conversions and nested JSON replay preserve consumer 
     coverage_qc = list(on_target = list(column = "rate", type = "percentage"))))), "Non-numeric")
   expect_error(Skilift:::.metadata_schema(list(columns = list(sample = list(column = "id")))), "identity")
   expect_error(Skilift:::.metadata_schema(list(columns = list(x = "a", y = "a.b"))), "conflict")
+  remapped <- Skilift:::.metadata_project(list(`bad key` = 5), list(columns = list(`bad key` = "a")))
+  expect_identical(remapped$a, 5)
 })

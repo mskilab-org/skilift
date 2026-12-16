@@ -78,6 +78,37 @@ are rejected. Outputs, directories, and metadata retain canonical identifiers.
 Annotation sample IDs also accept aliases. A `{sample}` annotation path uses
 the canonical file when present, otherwise the same row's sample alias.
 
+### Replaying filtered events
+
+Full CLI runs also write `output_events.csv` and `output_events.schema.json` in
+the cohort output directory. They contain the final annotated/tiered events in
+cohort and event order. Object children use dotted columns, for example
+`AlphaMissense.class`, `AlphaMissense.score`, and `AlphaMissense.desc`.
+The generated schema preserves scalar types and distinguishes absent children,
+JSON null, and empty objects. Object-parent cells contain `{}`; `\N` denotes
+null and `\A` denotes an absent member. Literal strings starting with `\` gain
+one escaping backslash. Empty strings remain empty strings, not missing values.
+Arrays or mixed scalar types use JSON cells where dotted scalar columns cannot
+represent the value. Keep the generated schema with its CSV.
+
+```sh
+Rscript R/lift_cli.R \
+  --source-dir . \
+  --cohort /path/to/original/output_cohort.tsv \
+  --cohort_direct_schema /path/to/original/output.schema.json \
+  --direct-input /path/to/original/output_events.csv \
+  --event-schema /path/to/original/output_events.schema.json \
+  --output-data-prefix /path/to/output \
+  --cohort-name replay
+```
+
+The generated event schema selects final-event replay: no annotation joins,
+tiering, or coordinate/display transformations are repeated. Supplying `--tier`
+or annotation `--input`/`--schema` pairs during replay is an error. Standard
+event fields and fusion viewports are retained. Samples with no events remain
+in the cohort and receive `[]`. Metadata-only runs leave event exports untouched.
+
+
 
 Additionally the `myeloseqer.filtered-events.schema.json` contains the
 mapping between the input variants and the key:value pair in the
@@ -526,10 +557,10 @@ explicitly when a source lacks the key. `type` defaults to `equal`; ranged modes
 are those of `left_join_events()`.
 
 In R, `left_join_events()` defaults to `common_columns = "suffix"`, retaining
-colliding annotation columns with `.x`/`.y` suffixes. Use `"left"` or `"right"`
+colliding annotation columns with `___x`/`___y` suffixes. The underscores keep
+the columns flat rather than making them nested JSON paths. Use `"left"` or `"right"`
 to retain one side unchanged, or `"left_fill"`/`"right_fill"` to fill that side's
 missing values from the other. Collapsed columns keep their original names;
-fill modes treat only `NA`/`NaN` as missing, not blank strings or dots.
 `common_columns_schema = c(score = "right_fill", gene = "right")` overrides
 the global policy by output column name, after `columns` renaming. Both options
 are also accepted in annotation descriptors and CLI annotation schema JSON.
@@ -764,8 +795,9 @@ values preserve existing derived values. Schemas cannot overwrite cohort identit
 
 Common output columns default to `left_fill`: retain the cohort value and fill NA
 from the incoming source. `right_fill`, `left`, `right`, and `suffix` follow
-`left_join_events()` semantics; `common_columns_schema` overrides individual dotted
-output paths. Only NA/NaN are missing for fills; blank strings remain values unless
+`left_join_events()` semantics; suffix collisions default to flat `___x`/`___y`
+names (overridable in the metadata schema). `common_columns_schema` overrides
+individual dotted output paths. Only NA/NaN are missing for fills; blank strings remain values unless
 the source descriptor lists them as missing. Incompatible fill types error.
 
 `qc_flags` evaluates scalar dotted metadata paths using numeric thresholds and

@@ -18,6 +18,7 @@
     if (!scalar(column) || !scalar(output) || any(!nzchar(strsplit(output, ".", fixed = TRUE)[[1L]])) || endsWith(output, ".")) {
       stop("Metadata columns and output paths must be non-empty")
     }
+    .event_validate_output_names(output)
     if (strsplit(output, ".", fixed = TRUE)[[1L]][1L] %in% c("pair", "sample", "patient", "sample_alias", "patient_alias")) {
       stop("Metadata schema cannot overwrite cohort identity: ", output)
     }
@@ -58,7 +59,7 @@
   }
   policy <- .event_common_columns(if (is.null(config[["common_columns"]])) "left_fill" else config[["common_columns"]],
     config[["common_columns_schema"]])
-  suffix <- if (is.null(config$suffix)) c(".x", ".y") else unlist(config$suffix, use.names = FALSE)
+  suffix <- if (is.null(config$suffix)) c("___x", "___y") else unlist(config$suffix, use.names = FALSE)
   if (!is.character(suffix) || length(suffix) != 2L || anyNA(suffix)) stop("Metadata suffix must contain two strings")
   if (!is.null(config$sample_column) && !scalar(config$sample_column)) stop("Metadata sample_column must name one column")
   rules <- config$qc_flags
@@ -111,17 +112,6 @@
   value
 }
 
-.metadata_put <- function(object, path, value) {
-  key <- path[1L]
-  if (length(path) == 1L) object[key] <- list(value) else {
-    child <- object[[key]]
-    if (is.null(child)) child <- list()
-    if (!is.list(child)) stop("Metadata scalar and nested values conflict: ", key)
-    object[key] <- list(.metadata_put(child, path[-1L], value))
-  }
-  object
-}
-
 .metadata_project <- function(input, schema = NULL) {
   schema <- .metadata_schema(schema)
   if (is.data.frame(input) && nrow(input) != 1L) stop("Direct metadata input must have exactly one row")
@@ -130,7 +120,7 @@
   for (spec in schema$columns) {
     value <- .metadata_values(input, spec)
     if (length(value) != 1L) stop("Direct metadata columns must contain one value")
-    result <- .metadata_put(result, strsplit(spec$output, ".", fixed = TRUE)[[1L]], value[[1L]])
+    result <- .json_path_put(result, strsplit(spec$output, ".", fixed = TRUE)[[1L]], value[[1L]])
   }
   result
 }

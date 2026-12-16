@@ -53,8 +53,11 @@ test_that("gOS descriptor schemas and named mapping lists preserve custom annota
   input <- data.frame(chr = "2", pos = 25L, REF = "G", ALT = "A", Genes = "GENE",
     Depth = 2000L, Note = "quoted, annotation")
   descriptors <- list(gene = list(id = "gene", title = "Gene", dataIndex = "Genes"),
-    `Read depth` = list(id = "depth", title = "Depth", dataIndex = "Depth"),
+    Read_depth = list(id = "depth", title = "Depth", dataIndex = "Depth"),
     list(id = "note", title = "Note", dataIndex = "Note"))
+  invalid_descriptors <- descriptors
+  names(invalid_descriptors)[2L] <- "Read depth"
+  expect_error(create_filtered_events_direct(input, schema = invalid_descriptors), "output path components")
   result <- jsonlite::fromJSON(create_filtered_events_direct(input, schema = descriptors))
   expect_identical(result$gene, "GENE")
   expect_equal(result$Read_depth, 2000)
@@ -85,6 +88,7 @@ test_that("invalid direct schemas and sample identifiers fail before writing JSO
   expect_error(create_filtered_events_direct(input, schema = stats::setNames(c("gene", "x"), c("Genes", "Genes"))), "unique")
   expect_error(create_filtered_events_direct(input, schema = list(Genes = c("gene", "type"))), "named input-to-JSON")
   expect_error(create_filtered_events_direct(input, schema = list(list(id = "x", title = "x", dataIndex = c("Genes", "Sample")))), "dataIndex")
+  expect_error(create_filtered_events_direct(input, schema = c(Genes = "bad key")), "output path components")
   expect_error(create_filtered_events_direct(input, sample_column = "missing"), "Sample column not found")
   expect_error(create_filtered_events_direct(input, "Sample", pair = "A"), "not both")
   input$Sample <- NA_character_
@@ -132,6 +136,18 @@ test_that("create_filtered_events_direct: annotations from multi-source descript
   expect_equal(automatic$added_score, 0.42)
 })
 
+test_that("invalid annotation output names require an explicit valid remapping", {
+  input <- data.frame(chr = "1", pos = 10L, REF = "A", ALT = "T", transcript = "TX")
+  annotation <- data.frame(chr = "1", pos = 10L, REF = "A", ALT = "T", transcript = "TX",
+    check.names = FALSE)
+  annotation[["bad key"]] <- "value"
+  expect_error(create_filtered_events_direct(input, annotations = list(source = list(input = annotation))),
+    "output path components")
+  output <- create_filtered_events_direct(input, annotations = list(source = list(input = annotation,
+    columns = c("bad key" = "safe_key"))))
+  expect_identical(jsonlite::fromJSON(output)$safe_key, "value")
+})
+
 test_that("direct event JSON respects common-column overrides in annotation descriptors", {
   input <- data.frame(chr = "1", pos = 1:2, REF = "A", ALT = "T", transcript = "TX",
     gene = "left", VAF = c(0.1, NA_real_))
@@ -142,7 +158,13 @@ test_that("direct event JSON respects common-column overrides in annotation desc
   events <- jsonlite::fromJSON(create_filtered_events_direct(input, annotations = sources))
   expect_identical(events$gene, rep("left", 2))
   expect_equal(events$VAF, c(0.1, 0.2))
-  expect_false(any(c("VAF.x", "VAF.y", "gene.x", "gene.y") %in% names(events)))
+  expect_false(any(c("VAF___x", "VAF___y", "gene___x", "gene___y") %in% names(events)))
+  input$VAF <- c(0.1, NA_real_)
+  flat <- jsonlite::fromJSON(create_filtered_events_direct(input,
+    annotations = list(annotation = list(input = ann, columns = c(score = "VAF")))), simplifyVector = FALSE)
+  expect_identical(flat[[1]]$VAF___x, 0.1)
+  expect_null(flat[[1]]$VAF)
+  expect_null(flat[[1]]$VAF___y)
 })
 
 test_that("direct numeric descriptors preserve raw values and fill missing cells across schema forms", {

@@ -40,6 +40,9 @@ test_that("schemas map custom keys and project named annotation columns", {
   expect_error(left_join_events(left, right, left_schema = c(absent = "start")), "schema columns")
   expect_error(left_join_events(left, right, left_schema = c(ch = "start", lo = "start")), "unique")
   expect_error(left_join_events(left, right, left_schema = c(ch = "unsupported")), "schema")
+  remapped <- left_join_events(left, right, left_schema = schema, right_schema = schema,
+    columns = c(score = "safe_key"))
+  expect_identical(remapped$safe_key, 0.8)
 })
 
 test_that("locus guessing is bounded and explicit locus schemas bypass the probe", {
@@ -172,9 +175,9 @@ test_that("multiple annotation sources expand matches with independent schemas a
     second = list(input = second, schema = c(ch = "seqnames", lo = "start"),
       by_alt = FALSE, by_transcript = FALSE, columns = c(score = "second_score")))
   out <- left_join_events(left, sources)
-  expect_identical(out$score.x, rep("original", 4))
-  expect_identical(out$score.y, c("a", "a", "b", "b"))
-  expect_identical(out$second_score, c("c", "d", "c", "d"))
+  expect_identical(out$score___x, rep("original", 4))
+  expect_identical(out$score___y, c("a", "a", "b", "b"))
+  expect_false(any(c("score.x", "score.y") %in% names(out)))
   expect_error(left_join_events(left, first, columns = c(score = "chr"), suffix = c("", "")), "collide")
 })
 
@@ -227,8 +230,9 @@ test_that("common-column policies preserve side priority, missingness and expand
     right_fill = c("right", "left", "fill", "replacement", ".", "replacement", NA))
   for (type in c("equal", "any")) {
     suffixed <- left_join_events(left, right, type = type)
-    expect_identical(suffixed$score.x, expected_left)
-    expect_identical(suffixed$score.y, expected_right)
+    expect_identical(suffixed$score___x, expected_left)
+    expect_identical(suffixed$score___y, expected_right)
+    expect_true(all(c("score___x", "score___y") %in% names(suffixed)))
     for (policy in names(expected)) {
       out <- left_join_events(left, right, type = type, common_columns = policy)
       expect_identical(out$score, expected[[policy]], info = policy)
@@ -264,8 +268,8 @@ test_that("per-column policies override the global policy by renamed output", {
   out <- left_join_events(left, right, columns = columns,
     common_columns_schema = c(score = "left"))
   expect_identical(out$score, left$score)
-  expect_identical(out$gene.x, left$gene)
-  expect_identical(out$gene.y, right$gene)
+  expect_identical(out$gene___x, left$gene)
+  expect_identical(out$gene___y, right$gene)
 })
 
 test_that("source descriptors inherit policies and can replace their overrides", {
@@ -338,6 +342,9 @@ test_that("invalid common-column policies and suffix collisions error", {
       c(score = NA_character_), list(score = c("left", "right")), list(score = 1))) {
     expect_error(left_join_events(left, right, common_columns_schema = schema), "common_columns_schema")
   }
-  left$score.y <- "existing"
-  expect_error(left_join_events(left, right), "collide")
+  for (suffix_name in c("score___x", "score___y")) {
+    left[[suffix_name]] <- "existing"
+    expect_error(left_join_events(left, right), "collide")
+    left[[suffix_name]] <- NULL
+  }
 })

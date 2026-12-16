@@ -13,7 +13,7 @@ left_join_events(
   by_transcript = TRUE,
   type = c("equal", "any", "within", "start", "end"),
   columns = NULL,
-  suffix = c(".x", ".y"),
+  suffix = c("___x", "___y"),
   common_columns = c("suffix", "left", "right", "left_fill", "right_fill"),
   common_columns_schema = NULL
 )
@@ -50,7 +50,8 @@ Aggregate JSON files are indexed by the output key. Ordinary descriptors use col
 optional viewType = "formatted-number", and missing tokens (converted to NA).
 No transformations run unless requested.}
 \item{suffix}{Two suffixes for colliding left/right output names when their
-common_columns policy is suffix.}
+common_columns policy is suffix; defaults to c("___x", "___y") so the
+columns stay flat rather than being interpreted as nested JSON paths.}
 \item{common_columns}{Policy for common output columns: suffix (default)
 retains both columns; left or right retains that side as is; left_fill or
 right_fill retains that side and fills NA values (including NaN) from the

@@ -43,7 +43,8 @@ replayable output.schema.json.}
 \item{direct_input}{Variant input accepted by read_any_variants(). Tabular
 files preserve leading zeros in identifiers; omit only when metadata_only is TRUE.}
 \item{output_data_dir}{Output directory. Each sample gets metadata.json and, in
-full mode, filtered.events.json. datafiles.json contains run metadata in cohort order.}
+full mode, filtered.events.json. datafiles.json contains run metadata in cohort order.
+Full runs also write output_events.csv and output_events.schema.json for final-event replay.}
 \item{mc.cores}{Maximum concurrent samples (default 1).}
 \item{sample_column}{Variant column matching cohort$sample. Defaults to a
 schema field mapped to sample, or the literal sample column when present.}
@@ -114,5 +115,9 @@ The CLI accepts repeated adjacent --input PATH --schema JSON pairs;
 repeated adjacent --cohort_metadata_input PATH --cohort_metadata_schema JSON
 pairs (or their hyphenated aliases) and one optional --cohort_direct_schema.
 Projected cohort metadata is emitted as output_cohort.tsv with output.schema.json
-for replay.
+for replay. Full runs emit output_events.csv with output_events.schema.json;
+pass these to --direct-input and --event-schema to replay final events without
+repeating annotations, tiering or coordinate formatting. Annotation inputs and
+--tier are rejected with a final-event replay schema. Nested children use dotted
+columns; types and absent, null and empty-object states are preserved.
 }

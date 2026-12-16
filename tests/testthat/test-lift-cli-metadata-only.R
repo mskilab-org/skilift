@@ -28,6 +28,8 @@ test_that("metadata-only updates preserve events, unrelated fields and other coh
   source <- data.frame(sample = c("A1", "S2", "control"), depth = c(600, 200, 900), rate = c(NA_real_, 0.8, 1))
   before_events <- lapply(c("S1", "S2", "S3"), function(s) readBin(file.path(root, s, "filtered.events.json"), "raw", 1000))
   old_catalog <- jsonlite::fromJSON(file.path(root, "datafiles.json"), simplifyVector = FALSE)
+  event_exports <- file.path(root, c("output_events.csv", "output_events.schema.json"))
+  for (path in event_exports) writeLines("preserve event export", path)
   out <- lift_cli(cohort, output_data_dir = root, metadata_only = TRUE, mc.cores = 2,
     cohort_metadata = list(list(input = source, schema = metadata_update_schema())))
   expect_identical(out$sample, c("S2", "S1"))
@@ -54,6 +56,7 @@ test_that("metadata-only updates preserve events, unrelated fields and other coh
   schema_path <- file.path(root, "output.schema.json")
   lift_cli(cohort_path, output_data_dir = root, metadata_only = TRUE, cohort_direct_schema = schema_path)
   replay <- jsonlite::fromJSON(file.path(root, "S1", "metadata.json"), simplifyVector = FALSE)[[1]]
+  for (path in event_exports) expect_identical(readLines(path), "preserve event export")
   expect_identical(replay, s1)
 })
 
