@@ -1814,7 +1814,17 @@ merge_annotations = function(onco, annotated_vcf, fields = Skilift:::echtvar_vcf
   is_vcf_path = is.character(annotated_vcf) && length(annotated_vcf) == 1
   if (is_vcf_path && !all(file.exists(annotated_vcf))) stop("annotated_vcf path does not exist to merge with oncotable")
   if (is_vcf_path) {
-   
+    is_bcf = grepl("\\.bcf$", annotated_vcf, ignore.case = TRUE)
+    if (is_bcf) {
+      bcftools = Sys.which("bcftools")
+      if (bcftools == "") stop("bcftools not found in the system PATH; it is needed to read a BCF annotated_vcf")
+      tmp_vcf = tempfile(fileext = ".vcf.gz")
+      on.exit(unlink(c(tmp_vcf, paste0(tmp_vcf, ".tbi"))), add = TRUE)
+      rc = system2(bcftools, c("view", "-Oz", "-o", shQuote(tmp_vcf), shQuote(annotated_vcf)))
+      if (rc != 0) stop("bcftools could not convert annotated_vcf to VCF: ", annotated_vcf)
+      system2(bcftools, c("index", "-t", "-f", shQuote(tmp_vcf)))
+      annotated_vcf = tmp_vcf
+    }
     annotated_vcf = gGnome:::read_vcf(annotated_vcf)
   }
 
@@ -1843,7 +1853,7 @@ merge_annotations = function(onco, annotated_vcf, fields = Skilift:::echtvar_vcf
   dtvcf = gUtils::gr2dt(vcf)
   # dtvcf$maf_alt = maf_alt
   # dtvcf[, vkey := paste(seqnames, start, maf_alt)]
-  dtvcf[, vkey := paste(seqnames, start, ALT, sep = "-___-")]
+  dtvcf[, vkey := paste(sub("^chr", "", as.character(seqnames)), start, ALT, sep = "-___-")]
   # data.table::setkey(dtvcf, vkey)
 
 
@@ -1866,7 +1876,7 @@ merge_annotations = function(onco, annotated_vcf, fields = Skilift:::echtvar_vcf
 
   onco$IX = seq_len(NROW(onco))
 
-  onco[, vkey := paste(Chromosome, vcf_pos, vcf_alt, sep = "-___-")]
+  onco[, vkey := paste(sub("^chr", "", as.character(Chromosome)), vcf_pos, vcf_alt, sep = "-___-")]
   onco = merge(
     onco,
     base::subset(
@@ -1895,13 +1905,15 @@ is_oncotable_echtvar_annotated = function(ot) {
   is_data_table = inherits(ot, "data.table") || inherits(ot, "data.frame")
   if (!is_data_table) return(NA)
 
-  has_echtvar_fields = all(Skilift:::echtvar_vcf_fields %in% names(ot))
+  has_echtvar_fields = any(Skilift:::echtvar_vcf_fields %in% names(ot))
   return(has_echtvar_fields)
 }
 
 #' Format echtvar annotations using the packaged class-icon mappings.
 parse_echtvar_oncotable = function(ot) {
   if (!Skilift:::is_oncotable_echtvar_annotated(ot)) return(ot)
+  # Fields absent from the archive are treated as missing values, so each icon is built from what is there.
+  for (field in setdiff(Skilift:::echtvar_vcf_fields, names(ot))) ot[[field]] <- NA_character_
   for (name in c("AlphaMissense", "SIFT", "Polyphen2_HVAR", "Clinvar")) {
     mapping <- .class_icon_mapping(name)
     mapping$columns <- NULL
