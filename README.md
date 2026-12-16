@@ -150,6 +150,42 @@ gene,type,Variant,VAF,Genome_Location,Tier,role,effect,seqnames,start,end,sample
 SH2B3,SNV,p.Ala536Thr / c.1606G>A,52.049999999999997,12:111885984-111885984,3,Unknown,Unknown,12,111885984,111885984,TM*-*-1037,NM_005475.3,2000,0.000223,{},benign,0.1439,Benign,{},pathogenic,Damaging,{},pathogenic,Likely Damaging
 ```
 
+The same single event is shown vertically below for readability on GitHub;
+each table row is a field, not an additional event.
+
+| Replay column | Value |
+| --- | --- |
+| `gene` | `SH2B3` |
+| `type` | `SNV` |
+| `Variant` | `p.Ala536Thr / c.1606G>A` |
+| `VAF` | `52.049999999999997` |
+| `Genome_Location` | `12:111885984-111885984` |
+| `Tier` | `3` |
+| `role` | `Unknown` |
+| `effect` | `Unknown` |
+| `seqnames` | `12` |
+| `start` | `111885984` |
+| `end` | `111885984` |
+| `sample` | `TM*-*-1037` |
+| `transcript_id` | `NM_005475.3` |
+| `depth` | `2000` |
+| `echtvar_gnomad_211_af` | `0.000223` |
+
+**Class-icon fields**
+
+| Replay column | Value |
+| --- | --- |
+| `AlphaMissense` | `{}` (object-parent marker) |
+| `AlphaMissense.class` | `benign` |
+| `AlphaMissense.score` | `0.1439` |
+| `AlphaMissense.desc` | `Benign` |
+| `SIFT` | `{}` (object-parent marker) |
+| `SIFT.class` | `pathogenic` |
+| `SIFT.desc` | `Damaging` |
+| `Polyphen2_HVAR` | `{}` (object-parent marker) |
+| `Polyphen2_HVAR.class` | `pathogenic` |
+| `Polyphen2_HVAR.desc` | `Likely Damaging` |
+
 ##### Expected event schema
 
 This is the matching subset of `output_events.schema.json`. It is Skilift's
