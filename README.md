@@ -123,7 +123,9 @@ The following examples come from the `myeloseqer` lift of batch
 
 Both examples use sample `TM*-*-1037` (redacted). Each contains a header and
 exactly one data row, restricted to nonempty fields used by the frontend, plus
-required replay identity/location fields and object-parent markers.
+required frontend parsing fields, sample identity, and object-parent markers.
+As an exception to selecting visible frontend columns only, retain `vartype`,
+`type`, `Genome_Location`, and `Variant_g` for internal parsing and navigation.
 
 Frontend configuration comes from entry `26-mgmq187___test_kh_e2e` in
 `/gpfs/data/molecpathlab-research/external/content/datasets.json`:
@@ -146,8 +148,8 @@ ID. Numeric precision is preserved: replay VAF `52.049999999999997` is serialize
 as `52.05` in the existing JSON, and `echtvar_gnomad_211_af` `0.000223` as `0.0002`.
 
 ```csv
-gene,type,Variant,VAF,Genome_Location,Tier,role,effect,seqnames,start,end,sample,transcript_id,depth,echtvar_gnomad_211_af,AlphaMissense,AlphaMissense.class,AlphaMissense.score,AlphaMissense.desc,SIFT,SIFT.class,SIFT.desc,Polyphen2_HVAR,Polyphen2_HVAR.class,Polyphen2_HVAR.desc
-SH2B3,SNV,p.Ala536Thr / c.1606G>A,52.049999999999997,12:111885984-111885984,3,Unknown,Unknown,12,111885984,111885984,TM*-*-1037,NM_005475.3,2000,0.000223,{},benign,0.1439,Benign,{},pathogenic,Damaging,{},pathogenic,Likely Damaging
+gene,vartype,type,Variant_g,Variant,VAF,Genome_Location,Tier,role,effect,sample,transcript_id,depth,echtvar_gnomad_211_af,AlphaMissense,AlphaMissense.class,AlphaMissense.score,AlphaMissense.desc,SIFT,SIFT.class,SIFT.desc,Polyphen2_HVAR,Polyphen2_HVAR.class,Polyphen2_HVAR.desc
+SH2B3,SNV,SNV,12:111885984-111885984 G>A,p.Ala536Thr / c.1606G>A,52.049999999999997,12:111885984-111885984,3,Unknown,Unknown,TM*-*-1037,NM_005475.3,2000,0.000223,{},benign,0.1439,Benign,{},pathogenic,Damaging,{},pathogenic,Likely Damaging
 ```
 
 The same single event is shown vertically below for readability on GitHub;
@@ -156,16 +158,15 @@ each table row is a field, not an additional event.
 | Replay column | Value |
 | --- | --- |
 | `gene` | `SH2B3` |
+| `vartype` | `SNV` |
 | `type` | `SNV` |
+| `Variant_g` | `12:111885984-111885984 G>A` |
 | `Variant` | `p.Ala536Thr / c.1606G>A` |
 | `VAF` | `52.049999999999997` |
 | `Genome_Location` | `12:111885984-111885984` |
 | `Tier` | `3` |
 | `role` | `Unknown` |
 | `effect` | `Unknown` |
-| `seqnames` | `12` |
-| `start` | `111885984` |
-| `end` | `111885984` |
 | `sample` | `TM*-*-1037` |
 | `transcript_id` | `NM_005475.3` |
 | `depth` | `2000` |
@@ -201,26 +202,35 @@ Examples of this are the columns AlphaMissense, SIFT, and Polyphen2_HVAR.
 
 ##### Expected event schema
 
-This is the matching subset of `output_events.schema.json`. It is Skilift's
+This is the frontend-focused subset of `output_events.schema.json`. It is Skilift's
 replay mapping format, not a standard JSON Schema document. Each key names an
 output field, `column` names the CSV input, and `type` controls decoding.
-`sample`, `seqnames`, `start`, and `end` are required replay fields.
+`vartype` and `type` supply internal event categories (`fusion`, `SNV`, or `cna`).
+`Genome_Location` supplies a 1-based inclusive interval (`chromosome:start-end`);
+a single base is represented by equal start and end coordinates. `Variant_g`
+preserves the genomic change, including REF/ALT for this SNV, and supplies
+coordinates used for genome viewer/IGV navigation when `vartype` is `fusion`.
+
+**Replay compatibility:** `seqnames`, `start`, and `end` are intentionally omitted
+from this minimal frontend example. The current `skilift-events-v1` reader still
+requires them, along with `sample`; use the full generated CSV and schema for an
+actual CLI replay. This reduced projection is not a standalone runnable replay
+schema, and `Variant_g` does not replace those columns in the current reader.
 
 ```json
 {
   "format": "skilift-events-v1",
   "columns": {
     "gene": {"column": "gene", "type": "character"},
+    "vartype": {"column": "vartype", "type": "character"},
     "type": {"column": "type", "type": "character"},
+    "Variant_g": {"column": "Variant_g", "type": "character"},
     "Variant": {"column": "Variant", "type": "character"},
     "VAF": {"column": "VAF", "type": "number"},
     "Genome_Location": {"column": "Genome_Location", "type": "character"},
     "Tier": {"column": "Tier", "type": "integer"},
     "role": {"column": "role", "type": "character"},
     "effect": {"column": "effect", "type": "character"},
-    "seqnames": {"column": "seqnames", "type": "character"},
-    "start": {"column": "start", "type": "integer"},
-    "end": {"column": "end", "type": "integer"},
     "sample": {"column": "sample", "type": "character"},
     "transcript_id": {"column": "transcript_id", "type": "character"},
     "depth": {"column": "depth", "type": "number"},
@@ -249,7 +259,7 @@ The configured frontend column IDs map to replay fields as follows:
 
 | Frontend column ID | Replay field(s) |
 | --- | --- |
-| `location` | `Genome_Location` (with `seqnames`, `start`, `end` retained for replay) |
+| `location` | `Genome_Location` |
 | `gene` | `gene` |
 | `transcriptid` | `transcript_id` |
 | `variant` | `Variant` |
@@ -260,7 +270,8 @@ The configured frontend column IDs map to replay fields as follows:
 | `clinvar` | Omitted here because this sample's `Clinvar` object is empty |
 | `gnomad_af` | `echtvar_gnomad_211_af` |
 
-`sample` is retained to route the replay row to the correct sample. Other
+`vartype` and `Variant_g` are retained as internal parsing/navigation exceptions,
+not additional visible table columns. `sample` identifies the correct sample. Other
 nonempty output fields not backing these configured columns are excluded from
 this table-focused example.
 
