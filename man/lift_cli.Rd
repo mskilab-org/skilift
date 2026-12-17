@@ -25,7 +25,9 @@ lift_cli(
   metadata_only = FALSE,
   metadata_policy = "right_fill",
   metadata_policy_schema = NULL,
-  events_direct_schema = NULL
+  events_direct_schema = NULL,
+  scrub_metadata = TRUE,
+  scrub_filtered_events = FALSE
 )
 }
 \arguments{
@@ -51,6 +53,10 @@ Full runs also write output_events.csv and output_events.schema.json for final-e
 schema field mapped to sample, or the literal sample column when present.}
 \item{patient_column}{Variant column matching cohort$patient. Defaults to a
 schema field mapped to patient, or the literal patient column when present.}
+\item{scrub_metadata}{Recursively remove object fields with JSON null or empty-array
+values from metadata.json and datafiles.json (default TRUE).}
+\item{scrub_filtered_events}{Apply the same scrubbing to filtered.events.json
+(default FALSE). Array elements and empty objects remain.}
 \item{metadata_only}{When TRUE, update metadata.json and cohort outputs only;
 event files are not created or changed. direct_input is not allowed.}
 \item{metadata_policy}{Metadata merge policy in metadata-only mode: left, right,

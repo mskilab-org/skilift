@@ -58,6 +58,10 @@
 #' @param tier Optional post hoc tiering source: NULL (default) or "myeloseqer".
 #'   Runs post_hoc_myeloseqer() after annotation joins and event projection,
 #'   before JSON writing, highlights, and summary generation.
+#' @param scrub_metadata Remove JSON object fields whose values are null or empty
+#'   arrays from metadata.json and datafiles.json (default TRUE).
+#' @param scrub_filtered_events Apply the same recursive scrubbing to
+#'   filtered.events.json (default FALSE). Array elements and empty objects remain.
 #' @param metadata_only Update only each cohort sample's existing metadata.json;
 #'   this mode does not create or modify event files. Requires no direct_input.
 #' @param metadata_policy How existing and incoming metadata are merged in
@@ -90,7 +94,14 @@ lift_cli <- function(cohort, direct_input = NULL, output_data_dir, mc.cores = 1L
                      annotations = list(), tier = NULL,
                      cohort_metadata = list(), cohort_direct_schema = NULL,
                      metadata_only = FALSE, metadata_policy = "right_fill",
-                     metadata_policy_schema = NULL, events_direct_schema = NULL) {
+                     metadata_policy_schema = NULL, events_direct_schema = NULL,
+                     scrub_metadata = TRUE, scrub_filtered_events = FALSE) {
+  for (option in c("scrub_metadata", "scrub_filtered_events")) {
+    value <- get(option)
+    if (!is.logical(value) || length(value) != 1L || is.na(value)) {
+      stop(option, " must be TRUE or FALSE")
+    }
+  }
   if (!is.null(events_direct_schema)) {
     if (metadata_only) stop("events_direct_schema is not supported in metadata-only mode")
     if (!is.null(schema)) stop("Use either schema or events_direct_schema, not both")
@@ -191,13 +202,14 @@ lift_cli <- function(cohort, direct_input = NULL, output_data_dir, mc.cores = 1L
       if (!identical(show_all_small_muts_tags, FALSE)) "show_all_small_muts_tags",
       if (!identical(show_all_cna_tags, FALSE)) "show_all_cna_tags",
       if (!identical(show_all_svs_tags, FALSE)) "show_all_svs_tags",
-      if (length(metadata_args)) "metadata_args")
+      if (length(metadata_args)) "metadata_args",
+      if (scrub_filtered_events) "scrub_filtered_events")
     if (length(unused)) {
       stop("These options are not supported in metadata-only mode: ",
         paste(unused, collapse = ", "))
     }
     return(invisible(.lift_metadata_only(cohort, prepared, output_data_dir, mc.cores,
-      metadata_policy, metadata_policy_schema)))
+      metadata_policy, metadata_policy_schema, scrub_metadata)))
   }
   if (is.null(direct_input)) stop("direct_input is required unless metadata_only = TRUE")
   if (!identical(metadata_policy, "right_fill") || !is.null(metadata_policy_schema)) {
@@ -279,9 +291,12 @@ lift_cli <- function(cohort, direct_input = NULL, output_data_dir, mc.cores = 1L
     }
     annotations <- lapply(annotation_sources, function(source) source$load(sample))
     out <- create_filtered_events_direct(selected, schema = schema, pair = sample,
-      out_file = file.path(sample_dir, "filtered.events.json"), return_table = TRUE,
+      return_table = TRUE,
       annotations = if (length(annotations)) annotations else NULL,
       post_hoc_modification = post_hoc_modification)
+    event_json <- .event_json(out)
+    if (scrub_filtered_events) event_json <- .cli_scrub_json(event_json)
+    writeLines(event_json, file.path(sample_dir, "filtered.events.json"), useBytes = TRUE)
     args <- metadata_defaults
     for (column in metadata_columns) {
       value <- cohort[[column]][[i]]
@@ -308,8 +323,7 @@ lift_cli <- function(cohort, direct_input = NULL, output_data_dir, mc.cores = 1L
     metadata <- do.call(create_metadata, c(list(pair = sample), direct_args, args))
     data.table::set(metadata, j = "sample", value = sample)
     data.table::set(metadata, j = "patient", value = cohort$patient[i])
-    jsonlite::write_json(metadata, file.path(sample_dir, "metadata.json"),
-      dataframe = "rows", auto_unbox = TRUE, pretty = TRUE, null = "null", na = "null")
+    .cli_write_metadata_json(metadata, file.path(sample_dir, "metadata.json"), scrub_metadata)
     list(metadata = metadata, events = .event_flatten(out))
   }
   metadata <- parallel::mclapply(seq_len(nrow(cohort)), lift_sample,
@@ -322,10 +336,38 @@ lift_cli <- function(cohort, direct_input = NULL, output_data_dir, mc.cores = 1L
   }
   .write_event_export(lapply(metadata, `[[`, "events"), output_data_dir)
   metadata <- data.table::rbindlist(lapply(metadata, `[[`, "metadata"), fill = TRUE)
-  jsonlite::write_json(metadata, file.path(output_data_dir, "datafiles.json"),
-    dataframe = "rows", auto_unbox = TRUE, pretty = TRUE, null = "null", na = "null")
+  .cli_write_metadata_json(metadata, file.path(output_data_dir, "datafiles.json"), scrub_metadata)
   .write_cohort_metadata(prepared, output_data_dir)
   invisible(metadata)
+}
+
+# Scrub the serialized representation so NA, arrays, and objects follow jsonlite's
+# existing encoding, rather than guessing their JSON types from table cells.
+.cli_scrub_json <- function(json, indices = NULL) {
+  scrub <- function(value) {
+    if (!is.list(value)) return(value)
+    if (!is.null(names(value))) {
+      keep <- !vapply(value, function(x) is.null(x) ||
+        (is.list(x) && !length(x) && is.null(names(x))), logical(1))
+      value <- value[keep]
+    }
+    lapply(value, scrub)
+  }
+  records <- jsonlite::fromJSON(json, simplifyVector = FALSE)
+  if (is.null(indices)) {
+    records <- scrub(records)
+  } else {
+    records[indices] <- lapply(records[indices], scrub)
+  }
+  jsonlite::toJSON(records, auto_unbox = TRUE, pretty = TRUE,
+    null = "null", na = "null", digits = NA)
+}
+
+.cli_write_metadata_json <- function(value, path, scrub_metadata, digits = 4, indices = NULL) {
+  json <- jsonlite::toJSON(value, dataframe = "rows", auto_unbox = TRUE,
+    pretty = TRUE, null = "null", na = "null", digits = digits)
+  if (scrub_metadata) json <- .cli_scrub_json(json, indices)
+  writeLines(json, path, useBytes = TRUE)
 }
 
 .cli_identity_map <- function(cohort, field) {
@@ -540,6 +582,7 @@ lift_cli_main <- function(args = commandArgs(trailingOnly = TRUE)) {
     "       [--patient-column MRN] [--event-schema events.json]",
     "       [--events_direct_schema replay.schema.json]",
     "       [--metadata-args metadata.json]",
+    "       [--scrub-metadata true|false] [--scrub-filtered-events true|false]",
     "       [--input annotations.maf --schema annotation.json] ...",
     "       [--cohort_metadata_input metadata.tsv --cohort_metadata_schema schema.json] ...",
     "       [--cohort_direct_schema schema.json]",
@@ -561,6 +604,8 @@ lift_cli_main <- function(args = commandArgs(trailingOnly = TRUE)) {
     "Metadata policy is left, right, left_fill, right_fill, or scratch; scratch replaces metadata fields only.",
     "Metadata policy schema is a JSON dotted-path mapping (inline JSON or file path).",
     "Metadata arguments are a JSON object; matching cohort columns override them.",
+    "Scrubbing recursively removes null and empty-array object fields; array elements and empty objects remain.",
+    "Metadata scrubbing defaults to true (metadata.json and datafiles.json); filtered-events scrubbing defaults to false.",
     "Cohort metadata sources join on canonical IDs or sample/patient aliases.",
     sep = "\n")
   if (any(args %in% c("--help", "-h"))) {
@@ -571,7 +616,7 @@ lift_cli_main <- function(args = commandArgs(trailingOnly = TRUE)) {
     "sample-column", "patient-column", "event-schema", "metadata-args", "sample-pattern", "source-dir", "cohort-type",
     "metadata-policy", "metadata-policy-schema",
     "input", "schema", "tier", "cohort_metadata_input", "cohort_metadata_schema", "cohort_direct_schema",
-    "events_direct_schema")
+    "events_direct_schema", "scrub-metadata", "scrub-filtered-events")
   flags <- c("metadata-only", "show-all-tags", "show-all-small-muts-tags", "show-all-cna-tags", "show-all-svs-tags")
   parsed <- list()
   annotations <- list()
@@ -625,6 +670,14 @@ lift_cli_main <- function(args = commandArgs(trailingOnly = TRUE)) {
   if (!is.null(pending_cohort_metadata_input)) {
     stop("Each --cohort_metadata_input requires --cohort_metadata_schema")
   }
+  scrub_option <- function(name, default) {
+    value <- parsed[[name]]
+    if (is.null(value)) return(default)
+    if (!tolower(value) %in% c("true", "false")) stop("--", name, " must be true or false")
+    identical(tolower(value), "true")
+  }
+  scrub_metadata <- scrub_option("scrub-metadata", TRUE)
+  scrub_filtered_events <- scrub_option("scrub-filtered-events", FALSE)
   metadata_only <- isTRUE(parsed[["metadata-only"]])
   required <- c("cohort", "output-data-prefix", "cohort-name")
   if (!metadata_only) required <- c(required, "direct-input")
@@ -686,7 +739,8 @@ lift_cli_main <- function(args = commandArgs(trailingOnly = TRUE)) {
     show_all_svs_tags = isTRUE(parsed[["show-all-svs-tags"]]),
     cohort_metadata = cohort_metadata, cohort_direct_schema = parsed[["cohort_direct_schema"]],
     metadata_only = metadata_only, metadata_policy = if (is.null(parsed[["metadata-policy"]])) "right_fill" else parsed[["metadata-policy"]],
-    metadata_policy_schema = policy_schema, events_direct_schema = parsed[["events_direct_schema"]])
+    metadata_policy_schema = policy_schema, events_direct_schema = parsed[["events_direct_schema"]],
+    scrub_metadata = scrub_metadata, scrub_filtered_events = scrub_filtered_events)
   for (dataset_path in dataset_paths) {
     register_direct_dataset(dataset_path, cohort_name, output_data_dir)
   }

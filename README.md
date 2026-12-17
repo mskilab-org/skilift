@@ -78,6 +78,14 @@ are rejected. Outputs, directories, and metadata retain canonical identifiers.
 Annotation sample IDs also accept aliases. A `{sample}` annotation path uses
 the canonical file when present, otherwise the same row's sample alias.
 
+JSON metadata scrubbing is enabled by default for `metadata.json` and
+`datafiles.json`, including metadata-only updates. Use `--scrub-metadata false`
+to retain empty fields. Event scrubbing is disabled by default; enable it with
+`--scrub-filtered-events true`. Both options accept `true` or `false`.
+Scrubbing recursively removes object keys whose values are JSON `null` or `[]`.
+It preserves array elements, empty objects, empty strings, zero, and `false`;
+event/cohort replay exports and the returned tables are unchanged.
+
 ### Use cases
 
 Upload to gOS consists of having tabular metadata and event in a json

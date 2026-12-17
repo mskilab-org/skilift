@@ -2404,6 +2404,7 @@ create_filtered_events_direct <- function(
     }
     if (!is.null(pair)) data.table::set(events, j = "sample", value = rep(pair, nrow(events)))
     .event_validate_objects(events)
+    if (return_table && is.null(out_file)) return(events)
     json <- .event_json(events)
     if (!is.null(out_file)) writeLines(json, out_file, useBytes = TRUE)
     if (return_table) return(events)
@@ -2541,6 +2542,7 @@ create_filtered_events_direct <- function(
   }
   events <- .event_nest_fields(events)
   .event_validate_objects(events)
+  if (return_table && is.null(out_file)) return(events)
   json <- .event_json(events)
   if (!is.null(out_file)) writeLines(json, out_file, useBytes = TRUE)
   if (return_table) return(events)

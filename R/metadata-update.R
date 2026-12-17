@@ -24,7 +24,7 @@
 }
 
 .lift_metadata_only <- function(cohort, prepared, output_data_dir, mc.cores,
-                                metadata_policy, metadata_policy_schema) {
+                                metadata_policy, metadata_policy_schema, scrub_metadata = TRUE) {
   output_data_dir <- normalizePath(path.expand(output_data_dir), mustWork = TRUE)
   config <- .metadata_policy(metadata_policy, metadata_policy_schema)
   metadata_policy <- config$policy
@@ -71,17 +71,16 @@
   staged <- character()
   on.exit(unlink(staged), add = TRUE)
   destinations <- character()
-  stage <- function(value, destination) {
+  stage <- function(value, destination, scrub_indices = NULL) {
     destination <- if (file.exists(destination)) normalizePath(destination, mustWork = TRUE) else destination
     temporary <- tempfile(".metadata-update-", tmpdir = dirname(destination))
     staged <<- c(staged, temporary)
     destinations <<- c(destinations, destination)
-    jsonlite::write_json(value, temporary, auto_unbox = TRUE, pretty = TRUE,
-      null = "null", na = "null", digits = NA)
+    .cli_write_metadata_json(value, temporary, scrub_metadata, digits = NA, indices = scrub_indices)
     if (file.exists(destination)) Sys.chmod(temporary, file.info(destination)$mode)
   }
   for (i in seq_along(updated)) stage(list(updated[[i]]), paths[i])
-  stage(records, datafiles_path)
+  stage(records, datafiles_path, scrub_indices = indices)
   # Replay artifacts use the same staging protocol as metadata JSON.
   # Replay uses effective values, including fields retained by keep/fill policies.
   for (spec in prepared$schema$columns) {
