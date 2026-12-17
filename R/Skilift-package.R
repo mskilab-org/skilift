@@ -14,7 +14,7 @@
 #' @importFrom VariantAnnotation readVcf geno ref alt scanVcfHeader
 #' @importFrom arrow Table write_feather schema float32
 #' @importFrom gGnome cov2cov.js
-#' @importFrom gUtils gr2dt dt2gr %Q% gr.val %$% %*% gr.chr gr.nochr gr.findoverlaps gr.stripstrand gr.tile si2gr
+#' @importFrom gUtils gr2dt dt2gr %Q% gr.val %$% gr.chr gr.nochr gr.findoverlaps gr.stripstrand gr.tile si2gr
 #' @importFrom skitools rel2abs
 #' @importFrom magrittr %>%
 #' @importFrom parallel mclapply
