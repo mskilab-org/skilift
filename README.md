@@ -173,6 +173,17 @@ each table row is a field, not an additional event.
 
 **Class-icon fields**
 
+Class icon fields require that categories be mapped to fields
+`class` : "benign" (green symbol), "pathogenic" (red symbol),
+"ambiguous" (question mark), "na" (question mark), or "null" which is
+empty.
+
+`score` : a numeric value
+
+`desc` : a free text field that can display any string upon hover.
+
+Examples of this are the columns AlphaMissense, SIFT, and Polyphen2_HVAR.
+
 | Replay column | Value |
 | --- | --- |
 | `AlphaMissense` | `{}` (object-parent marker) |
@@ -185,6 +196,8 @@ each table row is a field, not an additional event.
 | `Polyphen2_HVAR` | `{}` (object-parent marker) |
 | `Polyphen2_HVAR.class` | `pathogenic` |
 | `Polyphen2_HVAR.desc` | `Likely Damaging` |
+
+
 
 ##### Expected event schema
 
