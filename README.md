@@ -211,11 +211,16 @@ a single base is represented by equal start and end coordinates. `Variant_g`
 preserves the genomic change, including REF/ALT for this SNV, and supplies
 coordinates used for genome viewer/IGV navigation when `vartype` is `fusion`.
 
-**Replay compatibility:** `seqnames`, `start`, and `end` are intentionally omitted
-from this minimal frontend example. The current `skilift-events-v1` reader still
-requires them, along with `sample`; use the full generated CSV and schema for an
-actual CLI replay. This reduced projection is not a standalone runnable replay
-schema, and `Variant_g` does not replace those columns in the current reader.
+**Coordinate recovery:** `seqnames`, `start`, and `end` may be omitted from the
+replay schema when `Variant_g` or `Genome_Location` is mapped. The reader fills
+missing coordinates from the first valid interval/breakpoint in `Variant_g`,
+then falls back to `Genome_Location`. Supplied nonmissing coordinates are kept.
+Recovered intervals must be 1-based, ordered, and within R's integer range;
+unrecoverable rows fail rather than silently inventing coordinates. For fusions,
+only the first breakpoint/interval supplies scalar coordinates; display strings
+and padded navigation intervals remain unchanged. `sample` is still required.
+The minimal example above can therefore be replayed without separate coordinate
+columns; those columns are added to the output as recovered values.
 
 ```json
 {

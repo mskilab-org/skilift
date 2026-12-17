@@ -26,9 +26,20 @@
   }
   sources <- vapply(schema$columns, `[[`, character(1), "column")
   if (anyDuplicated(sources)) stop("Replay input columns must be unique")
-  if (!all(c("sample", "seqnames", "start", "end") %in% fields)) {
-    stop("Replay schema requires sample, seqnames, start and end")
+  inferred <- setdiff(c("seqnames", "start", "end"), fields)
+  if (!"sample" %in% fields || (length(inferred) &&
+      !any(c("Variant_g", "Genome_Location") %in% fields))) {
+    stop("Replay schema requires sample and coordinates or Variant_g/Genome_Location")
   }
+  for (field in inferred) {
+    column <- paste0(".replay_", field)
+    while (column %in% sources) column <- paste0(column, "_")
+    schema$columns[[field]] <- list(column = column,
+      type = if (field == "seqnames") "character" else "integer")
+    sources <- c(sources, column)
+  }
+  attr(schema, "inferred_coordinates") <- inferred
+  fields <- names(schema$columns)
   mapping <- stats::setNames(fields, sources)
   attr(mapping, "event_replay") <- schema
   mapping
@@ -87,9 +98,14 @@
     table <- data.table::copy(data.table::as.data.table(input))
   } else stop("Final-event replay input must be a CSV path or table")
   if (anyDuplicated(names(table))) stop("Replay input column names must be unique")
-  missing <- setdiff(names(mapping), names(table))
-  if (length(missing)) stop("Replay input columns not found: ", paste(missing, collapse = ", "))
   schema <- attr(mapping, "event_replay", exact = TRUE)
+  inferred <- attr(schema, "inferred_coordinates", exact = TRUE)
+  inferred_columns <- vapply(schema$columns[inferred], `[[`, character(1), "column")
+  missing <- setdiff(names(mapping), c(names(table), inferred_columns))
+  if (length(missing)) stop("Replay input columns not found: ", paste(missing, collapse = ", "))
+  for (column in inferred_columns) {
+    data.table::set(table, j = column, value = rep("\\N", nrow(table)))
+  }
   # Decode only identity and location fields here. Remaining cells stay flat until
   # after CLI sample selection, so absence masks always follow the selected rows.
   decoded <- intersect(c("sample", "patient", "seqnames", "start", "end"), names(schema$columns))
@@ -98,6 +114,45 @@
     cells <- .event_decode_cells(table[[spec$column]], spec$type, field)
     if (any(cells$absent)) stop("Replay identity/location cannot be absent: ", field)
     data.table::set(table, j = spec$column, value = cells$value)
+  }
+  coordinates <- c("seqnames", "start", "end")
+  columns <- vapply(schema$columns[coordinates], `[[`, character(1), "column")
+  needed <- Reduce(`|`, lapply(columns, function(column) is.na(table[[column]])))
+  sources <- intersect(c("Variant_g", "Genome_Location"), names(schema$columns))
+  if (any(needed) && length(sources)) {
+    values <- lapply(sources, function(field) {
+      spec <- schema$columns[[field]]
+      if (spec$type != "character") stop("Replay coordinate source must be character: ", field)
+      .event_decode_cells(table[[spec$column]], spec$type, field)$value
+    })
+    for (row in which(needed)) {
+      recovered <- NULL
+      for (value in values) {
+        text <- value[row]
+        if (is.na(text)) next
+        # Only the first interval/breakpoint supplies scalar coordinates.
+        match <- regexec("^\\s*(?:chr)?([^:[:space:],]+):([0-9]+)(?:-([0-9]+))?(?=$|[[:space:],]|-(?:chr)?[^:]+:)",
+          text, perl = TRUE)
+        parts <- regmatches(text, match)[[1L]]
+        if (!length(parts)) next
+        start <- as.numeric(parts[3L])
+        end <- if (nzchar(parts[4L])) as.numeric(parts[4L]) else start
+        if (!is.finite(start) || !is.finite(end) || start < 1 || end < start ||
+            end > .Machine$integer.max) next
+        recovered <- list(parts[2L], as.integer(start), as.integer(end))
+        break
+      }
+      if (is.null(recovered)) stop("Cannot recover replay coordinates for row ", row)
+      for (i in seq_along(columns)) {
+        if (is.na(table[[columns[i]]][row])) {
+          data.table::set(table, i = row, j = columns[i], value = recovered[[i]])
+        }
+      }
+      if (table[[columns[2L]]][row] < 1L ||
+          table[[columns[3L]]][row] < table[[columns[2L]]][row]) {
+        stop("Invalid recovered replay interval for row ", row)
+      }
+    }
   }
   attr(table, "event_replay_decoded") <- decoded
   table

@@ -1,3 +1,53 @@
+test_that("replay recovers omitted coordinates without changing display fields", {
+  schema <- list(format = "skilift-events-v1", columns = list(
+    sample = list(column = "Sample", type = "character"),
+    Variant_g = list(column = "change", type = "character"),
+    Genome_Location = list(column = "location", type = "character")))
+  mapping <- .event_replay_schema(schema)
+  input <- data.frame(Sample = c("S1", "S2", "S3", "S4"),
+    change = c("chr12:111885984-111885984 G>A", "22:23631808, 9:133729451",
+      "\\N", "chr22:23631808-chr9:133729451"),
+    location = c("12:1-2", "22:23631558-23632058,9:133729201-133729701",
+      "chr1:10-20", "22:23631558-23632058,9:133729201-133729701"))
+  events <- .event_replay_project(.event_replay_read(input, mapping), mapping)
+  expect_identical(events$seqnames, c("12", "22", "1", "22"))
+  expect_identical(events$start, c(111885984L, 23631808L, 10L, 23631808L))
+  expect_identical(events$end, c(111885984L, 23631808L, 20L, 23631808L))
+  expect_identical(events$Genome_Location, input$location)
+  expect_identical(events$Variant_g[c(1, 2, 4)], input$change[c(1, 2, 4)])
+  expect_identical(.event_replay_read(input[FALSE, ], mapping)[[".replay_start"]], integer())
+})
+
+test_that("replay fills only missing explicit coordinates and rejects invalid rescue", {
+  schema <- list(format = "skilift-events-v1", columns = list(
+    sample = list(column = "sample", type = "character"),
+    seqnames = list(column = "seqnames", type = "character"),
+    start = list(column = "start", type = "integer"),
+    end = list(column = "end", type = "integer"),
+    Variant_g = list(column = "Variant_g", type = "character"),
+    Genome_Location = list(column = "Genome_Location", type = "character")))
+  mapping <- .event_replay_schema(schema)
+  input <- data.frame(sample = "S1", seqnames = "2", start = "11", end = "\\N",
+    Variant_g = "1:10-20 A>T", Genome_Location = "3:30-40")
+  events <- .event_replay_project(.event_replay_read(input, mapping), mapping)
+  expect_identical(events$seqnames, "2")
+  expect_identical(events$start, 11L)
+  expect_identical(events$end, 20L)
+  input$end <- "12"
+  input$Variant_g <- "invalid"
+  expect_identical(.event_replay_read(input, mapping)$end, 12L)
+  input$end <- "\\N"
+  expect_identical(.event_replay_read(input, mapping)$end, 40L)
+  for (bad in c("1:0-1", "1:20-10", "1:2147483648-2147483648", "invalid", "\\N", "\\A")) {
+    input$Genome_Location <- bad
+    expect_error(.event_replay_read(input, mapping), "Cannot recover replay coordinates")
+  }
+  input$Genome_Location <- "1:1-2"
+  expect_error(.event_replay_read(input, mapping), "Invalid recovered replay interval")
+  schema$columns[c("seqnames", "start", "end", "Variant_g", "Genome_Location")] <- NULL
+  expect_error(.event_replay_schema(schema), "coordinates or Variant_g/Genome_Location")
+})
+
 test_that("CLI exports replayable final events with fields and sample order intact", {
   root <- tempfile()
   dir.create(root)
@@ -98,6 +148,20 @@ test_that("CLI exports replayable final events with fields and sample order inta
   expect_identical(read_events(first, "S2")[[1]]$DottedIcon, structure(list(), names = character()))
   expect_identical(read_events(first, "S2")[[1]]$NativeIcon, structure(list(), names = character()))
   expect_identical(read_events(first, "S3"), list())
+
+  # Exercise omitted-coordinate rescue through the CLI, including a fusion.
+  minimal_schema <- jsonlite::fromJSON(generated_schema, simplifyVector = FALSE)
+  minimal_schema$columns[c("seqnames", "start", "end")] <- NULL
+  minimal_path <- file.path(root, "minimal-schema.json")
+  jsonlite::write_json(minimal_schema, minimal_path, auto_unbox = TRUE)
+  rescued <- file.path(root, "rescued")
+  suppressWarnings(lift_cli(cohort, event_csv, rescued, schema = minimal_path))
+  for (sample in cohort$sample) {
+    expected <- read_events(first, sample)
+    actual <- read_events(rescued, sample)
+    for (row in seq_along(expected)) actual[[row]] <- actual[[row]][names(expected[[row]])]
+    expect_identical(actual, expected, info = sample)
+  }
 })
 
 test_that("event replay rejects annotation, tier, and post-hoc processing", {
