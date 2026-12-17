@@ -26,6 +26,9 @@
 #' @param patient_column Variant column matching cohort$patient. Defaults to a
 #'   schema field mapped to patient, or the literal patient column when present.
 #' @param schema Input-to-event schema accepted by create_filtered_events_direct().
+#' @param events_direct_schema Explicit final-event replay schema (path, inline
+#'   JSON, or list). Its columns use the final-event replay descriptors; the
+#'   skilift-events-v1 format marker is optional. Mutually exclusive with schema.
 #' @param metadata_args Named list of common create_metadata() arguments.
 #'   Defaults to tumor_only mode and no assumed genome length. pair is always
 #'   the TM number; sample and patient are added to the resulting metadata.
@@ -87,7 +90,24 @@ lift_cli <- function(cohort, direct_input = NULL, output_data_dir, mc.cores = 1L
                      annotations = list(), tier = NULL,
                      cohort_metadata = list(), cohort_direct_schema = NULL,
                      metadata_only = FALSE, metadata_policy = "right_fill",
-                     metadata_policy_schema = NULL) {
+                     metadata_policy_schema = NULL, events_direct_schema = NULL) {
+  if (!is.null(events_direct_schema)) {
+    if (metadata_only) stop("events_direct_schema is not supported in metadata-only mode")
+    if (!is.null(schema)) stop("Use either schema or events_direct_schema, not both")
+    replay_schema <- events_direct_schema
+    if (is.character(replay_schema) && length(replay_schema) == 1L) {
+      replay_schema <- jsonlite::fromJSON(replay_schema, simplifyVector = FALSE)
+    }
+    if (!is.list(replay_schema) || is.null(replay_schema$columns)) {
+      stop("events_direct_schema requires a final-event columns schema")
+    }
+    if (!is.null(replay_schema$format) &&
+        !identical(replay_schema$format, "skilift-events-v1")) {
+      stop("Unsupported events_direct_schema format")
+    }
+    replay_schema$format <- "skilift-events-v1"
+    schema <- .event_replay_schema(replay_schema)
+  }
   if (!is.logical(metadata_only) || length(metadata_only) != 1L || is.na(metadata_only)) {
     stop("metadata_only must be TRUE or FALSE")
   }
@@ -518,6 +538,7 @@ lift_cli_main <- function(args = commandArgs(trailingOnly = TRUE)) {
     "       [--metadata-only] [--metadata-policy right_fill] [--metadata-policy-schema JSON]",
     "       [--mc-cores 1] [--sample-column TM]",
     "       [--patient-column MRN] [--event-schema events.json]",
+    "       [--events_direct_schema replay.schema.json]",
     "       [--metadata-args metadata.json]",
     "       [--input annotations.maf --schema annotation.json] ...",
     "       [--cohort_metadata_input metadata.tsv --cohort_metadata_schema schema.json] ...",
@@ -532,7 +553,9 @@ lift_cli_main <- function(args = commandArgs(trailingOnly = TRUE)) {
     "Cohort requires sample (TM number) and patient (MRN) columns.",
     "Default mode runs direct events, heme highlights, summary, and metadata.",
     "Full runs write output_events.csv and output_events.schema.json for final-event replay.",
-    "Replay uses --direct-input and --event-schema; annotation inputs and --tier are rejected.",
+    "Replay uses --direct-input and --events_direct_schema (format marker optional).",
+    "Legacy --event-schema with format skilift-events-v1 also selects replay.",
+    "The two schema options are mutually exclusive; replay rejects annotation inputs and --tier.",
     "Metadata-only mode updates metadata.json without reading variants or changing event files.",
     "Metadata-only mode rejects event options, --metadata-args, and --cohort-type; direct-input is optional.",
     "Metadata policy is left, right, left_fill, right_fill, or scratch; scratch replaces metadata fields only.",
@@ -547,7 +570,8 @@ lift_cli_main <- function(args = commandArgs(trailingOnly = TRUE)) {
   options <- c("cohort", "direct-input", "output-data-prefix", "cohort-name", "datasets-json", "mc-cores",
     "sample-column", "patient-column", "event-schema", "metadata-args", "sample-pattern", "source-dir", "cohort-type",
     "metadata-policy", "metadata-policy-schema",
-    "input", "schema", "tier", "cohort_metadata_input", "cohort_metadata_schema", "cohort_direct_schema")
+    "input", "schema", "tier", "cohort_metadata_input", "cohort_metadata_schema", "cohort_direct_schema",
+    "events_direct_schema")
   flags <- c("metadata-only", "show-all-tags", "show-all-small-muts-tags", "show-all-cna-tags", "show-all-svs-tags")
   parsed <- list()
   annotations <- list()
@@ -559,7 +583,8 @@ lift_cli_main <- function(args = commandArgs(trailingOnly = TRUE)) {
     name <- sub("^--", "", args[i])
     name <- switch(name, "cohort-metadata-input" = "cohort_metadata_input",
       "cohort-metadata-schema" = "cohort_metadata_schema",
-      "cohort-direct-schema" = "cohort_direct_schema", name)
+      "cohort-direct-schema" = "cohort_direct_schema",
+      "events-direct-schema" = "events_direct_schema", name)
     if (!startsWith(args[i], "--") || !name %in% c(options, flags)) stop("Unknown option: ", args[i])
     if (!is.null(pending_input) && name != "schema") stop("Each --input must be immediately followed by --schema")
     if (!is.null(pending_cohort_metadata_input) && name != "cohort_metadata_schema") {
@@ -661,7 +686,7 @@ lift_cli_main <- function(args = commandArgs(trailingOnly = TRUE)) {
     show_all_svs_tags = isTRUE(parsed[["show-all-svs-tags"]]),
     cohort_metadata = cohort_metadata, cohort_direct_schema = parsed[["cohort_direct_schema"]],
     metadata_only = metadata_only, metadata_policy = if (is.null(parsed[["metadata-policy"]])) "right_fill" else parsed[["metadata-policy"]],
-    metadata_policy_schema = policy_schema)
+    metadata_policy_schema = policy_schema, events_direct_schema = parsed[["events_direct_schema"]])
   for (dataset_path in dataset_paths) {
     register_direct_dataset(dataset_path, cohort_name, output_data_dir)
   }

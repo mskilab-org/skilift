@@ -97,16 +97,26 @@ Rscript R/lift_cli.R \
   --cohort /path/to/original/output_cohort.tsv \
   --cohort_direct_schema /path/to/original/output.schema.json \
   --direct-input /path/to/original/output_events.csv \
-  --event-schema /path/to/original/output_events.schema.json \
+  --events_direct_schema /path/to/original/output_events.schema.json \
   --output-data-prefix /path/to/output \
   --cohort-name replay
 ```
 
-The generated event schema selects final-event replay: no annotation joins,
+`--events_direct_schema` explicitly selects final-event replay: no annotation joins,
 tiering, or coordinate/display transformations are repeated. Supplying `--tier`
 or annotation `--input`/`--schema` pairs during replay is an error. Standard
 event fields and fusion viewports are retained. Samples with no events remain
 in the cohort and receive `[]`. Metadata-only runs leave event exports untouched.
+
+The explicit option accepts a final-event `columns` schema with or without
+`"format": "skilift-events-v1"`. `--events-direct-schema` is an alias; the R API
+uses `lift_cli(..., events_direct_schema = ...)`. It is mutually exclusive with
+`--event-schema` (R: `schema`) and is not supported in metadata-only mode.
+For backward compatibility, `--event-schema` still selects replay when its
+schema contains the `skilift-events-v1` marker. Without that marker,
+`--event-schema` continues to mean ordinary variant ingestion. Filenames and
+the absence of annotation inputs do not select replay. Metadata replay is
+independently selected by `--cohort_direct_schema`.
 
 
 

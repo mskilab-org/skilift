@@ -48,6 +48,41 @@ test_that("replay fills only missing explicit coordinates and rejects invalid re
   expect_error(.event_replay_schema(schema), "coordinates or Variant_g/Genome_Location")
 })
 
+test_that("explicit events direct schema selects replay without a format marker", {
+  root <- tempfile()
+  dir.create(root)
+  on.exit(unlink(root, recursive = TRUE))
+  schema <- list(columns = list(
+    sample = list(column = "sample", type = "character"),
+    Variant_g = list(column = "Variant_g", type = "character"),
+    type = list(column = "type", type = "character")))
+  input <- data.frame(sample = "S1", Variant_g = "1:10-10 A>T", type = "SNV")
+  cohort <- data.frame(sample = "S1", patient = "P1")
+  input_path <- file.path(root, "arbitrary.csv")
+  cohort_path <- file.path(root, "cohort.tsv")
+  schema_path <- file.path(root, "arbitrary.json")
+  data.table::fwrite(input, input_path)
+  data.table::fwrite(cohort, cohort_path, sep = "\t")
+  jsonlite::write_json(schema, schema_path, auto_unbox = TRUE)
+  for (flag in c("--events_direct_schema", "--events-direct-schema")) {
+    suppressWarnings(lift_cli_main(c("--cohort", cohort_path, "--direct-input", input_path,
+      flag, schema_path, "--output-data-prefix", root, "--cohort-name", sub("^--", "", flag))))
+    event <- jsonlite::fromJSON(file.path(root, sub("^--", "", flag), "S1", "filtered.events.json"))
+    expect_identical(event$Variant_g, input$Variant_g)
+    expect_identical(event$start, 10L)
+  }
+  expect_error(lift_cli(cohort, input, root, schema = schema, events_direct_schema = schema),
+    "either schema or events_direct_schema")
+  expect_error(lift_cli(cohort, input, root, events_direct_schema = schema, metadata_only = TRUE),
+    "metadata-only")
+  expect_error(lift_cli(cohort, input, root, events_direct_schema = schema, tier = "myeloseqer"),
+    "replay cannot apply")
+  expect_error(lift_cli(cohort, input, root, events_direct_schema = list(format = "other", columns = schema$columns)),
+    "Unsupported")
+  expect_error(lift_cli(cohort, input, root, events_direct_schema = list(sample = "sample")),
+    "columns schema")
+})
+
 test_that("CLI exports replayable final events with fields and sample order intact", {
   root <- tempfile()
   dir.create(root)
