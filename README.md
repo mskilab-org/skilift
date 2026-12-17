@@ -149,20 +149,6 @@ in the cohort and receive `[]`.
 
 #### Description of user provided inputs
 
-The explicit option accepts a final-event `columns` schema with or without
-`"format": "skilift-events-v1"`. `--events-direct-schema` is an alias; the R API
-uses `lift_cli(..., events_direct_schema = ...)`. It is mutually exclusive with
-`--event-schema` (R: `schema`) and is not supported in metadata-only mode.
-For backward compatibility, `--event-schema` still selects replay when its
-schema contains the `skilift-events-v1` marker. Without that marker,
-`--event-schema` continues to mean ordinary variant ingestion. Filenames and
-the absence of annotation inputs do not select replay. Metadata replay is
-independently selected by `--cohort_direct_schema`.
-
-
-
-#### Frontend-focused replay example
-
 The following examples come from the `myeloseqer` lift of batch
 `26-MGMQ187___test_kh_e2e`, whose replay files are under
 `/gpfs/data/molecpathlab-research/external/myeloseqer-oncomine-gos/26-MGMQ187___test_kh_e2e/`.
@@ -180,8 +166,12 @@ As an exception to selecting visible frontend columns only, retain `vartype`,
 
 Frontend configuration comes from entry `26-mgmq187___test_kh_e2e` in
 `/gpfs/data/molecpathlab-research/external/content/datasets.json`:
-`defaultVisibleFilteredEventsColumns` and `optionalFilteredEventsColumns` for
-events, and `schema` for metadata. Presence in the output JSON alone is not a
+`defaultVisibleFilteredEventsColumns` and
+`optionalFilteredEventsColumns` for events, and `schema` for
+metadata. Note see `filtered_events_minimal.json5` and
+`datasets.json5` in this repo.
+
+Presence in the output JSON alone is not a
 reason to include a column. Raw CIViC, dbNSFP, ClinVar, and gnomAD source
 annotations are excluded; the frontend uses the interpreted annotation objects
 and `echtvar_gnomad_211_af` instead. Nulls, empty strings, empty arrays, and
