@@ -106,6 +106,7 @@ Note dots in columns (e.g. "AlphaMissense.class") have specific meaning! This is
 	},
 ...
 ]
+```
 
 #### User provided fields
 
