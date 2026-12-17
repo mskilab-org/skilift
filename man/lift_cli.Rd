@@ -24,7 +24,8 @@ lift_cli(
   cohort_direct_schema = NULL,
   metadata_only = FALSE,
   metadata_policy = "right_fill",
-  metadata_policy_schema = NULL
+  metadata_policy_schema = NULL,
+  events_direct_schema = NULL
 )
 }
 \arguments{
@@ -58,6 +59,10 @@ event files remain untouched.}
 \item{metadata_policy_schema}{Optional named dotted-path mapping of metadata
 fields to left, right, left_fill, or right_fill overrides.}
 \item{schema}{Input-to-event schema accepted by create_filtered_events_direct().}
+
+\item{events_direct_schema}{Explicit final-event replay schema (path, inline
+JSON, or list). Its columns use final-event replay descriptors; the
+skilift-events-v1 format marker is optional. Mutually exclusive with schema.}
 \item{metadata_args}{Named list of common create_metadata() arguments.
 Defaults to tumor_only mode and no assumed genome length. pair is always
 the TM number; sample and patient are added to the resulting metadata.}
