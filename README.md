@@ -78,11 +78,44 @@ are rejected. Outputs, directories, and metadata retain canonical identifiers.
 Annotation sample IDs also accept aliases. A `{sample}` annotation path uses
 the canonical file when present, otherwise the same row's sample alias.
 
-### Replaying filtered events
+### Use cases
 
-Full CLI runs also write `output_events.csv` and `output_events.schema.json` in
-the cohort output directory. They contain the final annotated/tiered events in
-cohort and event order. Object children use dotted columns, for example
+Upload to gOS consists of having tabular metadata and event in a json
+format (i.e. metadata.json and filtered.events.json). Skilift provides
+helpers to reformatting the input to the specified jsons).
+
+There are two use cases:
+1) **User provides fields in one event table (csv/tsv) and one cohort table that contains metadata (also csv/tsv) as input**
+2) **User provides separate inputs for events (vcf/maf/csv/tsv) and metadata (csv/tsv) uses Skilift to left join specified columns (provided as a schema, of which there are several default examples provided).
+
+#### Column name formatting
+
+Input fields in the events and metadata/cohort input are largely
+reformatted as is to the filtered.events.json. The main exception are
+the columns that 
+
+Note dots in columns (e.g. "AlphaMissense.class") have specific meaning! This is described more below.
+
+"AlphaMissense.class" column in the input will specify a nested json object with the specified value:
+
+```json
+[
+...,
+    "Alphamissense": {
+	    "class": <value in row>
+	},
+...
+]
+
+#### User provided fields
+
+**Note**:
+Full CLI runs also write `output_events.csv` and
+`output_events.schema.json` in the cohort output directory. These can
+be directly input as a single event table with a schema that can be
+reused and provides provenance for what was uploaded.
+
+Object children use dotted columns, for example
 `AlphaMissense.class`, `AlphaMissense.score`, and `AlphaMissense.desc`.
 The generated schema preserves scalar types and distinguishes absent children,
 JSON null, and empty objects. Object-parent cells contain `{}`; `\N` denotes
@@ -102,15 +135,15 @@ Rscript R/lift_cli.R \
   --cohort-name replay
 ```
 
-The generated event schema selects final-event replay: no annotation joins,
-tiering, or coordinate/display transformations are repeated. Supplying `--tier`
-or annotation `--input`/`--schema` pairs during replay is an error. Standard
-event fields and fusion viewports are retained. Samples with no events remain
+If the cohort tsv and schema (mapping of input columns to json columns are provided): no annotation joins,
+tiering, or coordinate/display transformations are done.
+
+Supplying `--tier` or annotation `--input`/`--schema` pairs during replay is an error.
+
+Standard event fields and fusion viewports are retained. Samples with no events remain
 in the cohort and receive `[]`. Metadata-only runs leave event exports untouched.
 
-
-
-#### Frontend-focused replay example
+#### Description of user provided inputs
 
 The following examples come from the `myeloseqer` lift of batch
 `26-MGMQ187___test_kh_e2e`, whose replay files are under
@@ -136,15 +169,15 @@ annotations are excluded; the frontend uses the interpreted annotation objects
 and `echtvar_gnomad_211_af` instead. Nulls, empty strings, empty arrays, and
 empty objects are omitted; zero is not empty.
 
-These are reduced examples, not replacements for the full replay files: omitted
+These are reduced examples, not replacements for the full files: omitted
 null/empty fields will not be explicitly reproduced by the reduced event schema.
 
-##### Events replay: one CSV row
+##### Events: one CSV row
 
 The example is the SH2B3 `p.Ala536Thr / c.1606G>A` entry in
 `TM*-*-1037/filtered.events.json` (sample directory redacted).
 Values below are copied from `output_events.csv`, except for the redacted sample
-ID. Numeric precision is preserved: replay VAF `52.049999999999997` is serialized
+ID. Numeric precision is preserved: VAF `52.049999999999997` is serialized
 as `52.05` in the existing JSON, and `echtvar_gnomad_211_af` `0.000223` as `0.0002`.
 
 ```csv
@@ -185,7 +218,7 @@ empty.
 
 Examples of this are the columns AlphaMissense, SIFT, and Polyphen2_HVAR.
 
-| Replay column | Value |
+| User provided column | Value |
 | --- | --- |
 | `AlphaMissense` | `{}` (object-parent marker) |
 | `AlphaMissense.class` | `benign` |
@@ -199,11 +232,15 @@ Examples of this are the columns AlphaMissense, SIFT, and Polyphen2_HVAR.
 | `Polyphen2_HVAR.desc` | `Likely Damaging` |
 
 
+##### User provided event schema
 
-##### Expected event schema
+
+**Note when the below is provided to flag --events_direct_schema, OR
+  if the marker "format": "skilift-events-v1" is present, user
+  provided fields are parsed as is given the direct schema.** No remapping is done.
 
 This is the frontend-focused subset of `output_events.schema.json`. It is Skilift's
-replay mapping format, not a standard JSON Schema document. Each key names an
+direct mapping format, not a standard JSON Schema document. Each key names an
 output field, `column` names the CSV input, and `type` controls decoding.
 `vartype` and `type` supply internal event categories (`fusion`, `SNV`, or `cna`).
 `Genome_Location` supplies a 1-based inclusive interval (`chromosome:start-end`);
@@ -221,6 +258,8 @@ only the first breakpoint/interval supplies scalar coordinates; display strings
 and padded navigation intervals remain unchanged. `sample` is still required.
 The minimal example above can therefore be replayed without separate coordinate
 columns; those columns are added to the output as recovered values.
+
+
 
 ```json
 {

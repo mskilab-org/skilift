@@ -1,0 +1,101 @@
+[
+  {
+	// Required for internal parsing, must be either fusion, SNV, cna
+	"vartype": "SNV",
+	// Required for internal parsing, must be either fusion, SNV, cna
+    "type": "SNV",
+	// Required, Must be 1:start-end (1-based coordinates so 1:1-1 for a single base)
+	"Genome_Location": "1:36932047-36932047",
+	// Required, Must be 1:start-end (1-based coordinates so 1:1-1 for a single base), coordinates are used for genome viewer/IGV when vartype is fusion
+    "Variant_g": "1:36932047-36932047 C>T",
+	// Optional, String displayed as is
+    "Variant": "p.Glu835Lys / c.2503G>A",
+	// Optional, String displayed as is
+	"gene": "CSF3R",
+	// Optional, String displayed as is
+	"VAF": 50.78,
+	// Optional, String displayed as is
+    "depth": 1999,
+	// Optional, Displayed as "class-icon", with carousel
+    "Tier": 3,
+	// Optional, String displayed as is
+    "role": "Unknown",
+	// Optional, Displayed as "class-icon", with carousel
+    "gene_summary": "CSF3R, a transmembrane receptor, is frequently mutated in chronic neutrophilic leukemia and atypical chronic myeloid leukemia.",
+	// Optional, String displayed as is
+    "variant_summary": "pG835L is a VUS",
+	// Optional, String displayed as is
+    "effect": "Unknown",
+	// Optional, String displayed as is
+    "effect_description": "",
+	// Optional, String displayed as value
+	"echtvar_gnomad_211_af": 0.0053,
+	// Optional, String displayed as is
+	"transcript_id": "NM_156039.3",
+	// Optional, list displayed as a class-icon"
+    "AlphaMissense": {
+      "class": "benign",
+      "score": 0.1108,
+      "desc": "Likely Benign"
+    },
+	// Optional, list displayed as a class-icon"
+    "SIFT": {
+      "class": "benign",
+      "desc": "Tolerated"
+    },
+	// Optional, list displayed as a class-icon"
+    "Polyphen2_HVAR": {
+      "class": "pathogenic",
+      "desc": "Likely Damaging"
+    },
+	// Optional, list displayed as a class-icon"
+    "Clinvar": {
+      "class": "na",
+      "score": -1,
+      "desc": "Not Cancer Related"
+    }
+  },
+  {
+    // Required for internal parsing, must be either fusion, SNV, cna
+	"vartype": "fusion",
+    // Required, shown as string is and determines if this variant should be in both all variants or
+	"type": "FUSION",
+	// Required, internal logic requires this to be a nonempty string
+	"Genome_Location": "22:23632350-23632850,9:133729201-133729701",
+	// Required, A:start-end,B:start-end, coordinates are used for genome viewer/IGV when vartype is fusion
+	"fusion_gene_coords": "22:23632350-23632850,9:133729201-133729701",
+	// Optional, string displayed as is in "Gene" column of gOS.
+	"fusion_genes": "BCR(14)::ABL1(2)",
+	// Optional, string displayed as is.
+	"Variant": "22:23632600, 9:133729451",
+	// Optional, string displayed as is.
+	"Tier": 1,
+	// Optional, string displayed as is.
+	"role": "Oncogenic",
+	// Optional, string displayed as is.
+	"gene_summary": "ABL1, a tyrosine kinase, is frequently altered by chromosomal translocations in leukemia.",
+	// Optional, string displayed as is.
+	"variant_summary": "The presence of the BCR-ABL1 fusion in myeloproliferative neoplasms is diagnostic of chronic myelogenous leukemia (CML). The multikinase inhibitors imatinib, dasatinib, nilotinib and bosutinib are FDA-approved for the treatment of patients with CML and imatinib, dasatinib and ponatinib are FDA-approved for the treatment of patients with BCR-ABL1.\n\nReferences: 1. Hochhaus A. et al. Nilotinib is associated with a reduced incidence of BCR-ABL mutations vs imatinib in patients with newly diagnosed chronic myeloid leukemia in chronic phase. Blood. 2013;121(18):3703-8. PMID: 23502220.\n\n2. Etienne G. et al. Long-Term Follow-Up of the French Stop Imatinib (STIM1) Study in Patients With Chronic Myeloid Leukemia. J Clin Oncol. 2017;35(3):298-305. PMID: 28095277.",
+	// Optional, string displayed as is.
+	"effect": "Gain-of-function",
+	// Optional, string displayed as is.
+	"effect_description": "The BCR::ABL1 fusion protein (also known as the Philadelphia chromosome) juxtaposes part of the serine/threonine kinase BCR with the SH2/3, tyrosine kinase, DNA- and actin-binding domains of ABL1 (PMID: 3460176, 2825022). This fusion is commonly found in chronic myelogenous leukemia and acute lymphocytic leukemia. This fusion is well-studied and results in constitutive downstream JAK/STAT and PI3K signaling, resulting in growth-factor independence, inhibited apoptosis, altered cell motility and transformation (PMID: 11345193). Small molecule inhibitors of ABL1, including FDA-approved imatinib, dasatinib, and nilotinib, have had high levels of clinical activity in patients with the BCR::ABL1 fusion (PMID: 11870241).",
+	// Optional, string displayed as is 
+	"transcript_id": "MY_FUSION_TRANSCRIPT_ID",
+	// Optional, string displayed in gnomAD_AF field
+	"echtvar_gnomad_211_af": 0,
+	// Optional
+	"AlphaMissense": {},
+	// Optional
+	"SIFT": {},
+	// Optional
+	"Polyphen2_HVAR": {},
+	// Optional
+	"Clinvar": {
+	  "class": "na",
+	  "score": -1,
+	  "desc": "Not Cancer Related"
+	}
+  }
+]
+
